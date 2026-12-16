@@ -1,0 +1,532 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-serif: 'Cormorant Garamond', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', monospace;
+  }
+
+  html, body {
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-serif);
+  }
+}
+
+/* 3D Flipbook Hardware-Accelerated Perspective Utilities */
+.perspective-book {
+  perspective: 2400px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+.rotate-y-neg-180 {
+  transform: rotateY(-180deg);
+}
+
+/* Spine and paper realistic lighting */
+.book-spine-shadow-left {
+  background: linear-gradient(to right, rgba(0, 0, 0, 0.02) 0%, rgba(0, 0, 0, 0.08) 88%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+.book-spine-shadow-right {
+  background: linear-gradient(to left, rgba(0, 0, 0, 0.02) 0%, rgba(0, 0, 0, 0.08) 88%, rgba(0, 0, 0, 0.28) 100%);
+}
+
+/* Eye-catching Royal Sky Shot Button Animations */
+@keyframes skyshot-glow-breathe {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(255, 215, 0, 0.45), 0 0 24px rgba(255, 107, 0, 0.25);
+    transform: scale(1);
+  }
+  50% {
+    box-shadow: 0 0 20px rgba(255, 215, 0, 0.85), 0 0 36px rgba(255, 42, 133, 0.45);
+    transform: scale(1.055);
+  }
+}
+
+@keyframes skyshot-ring-pulse {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.78;
+  }
+  70% {
+    transform: scale(1.26, 1.55);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.26, 1.55);
+    opacity: 0;
+  }
+}
+
+@keyframes skyshot-shimmer-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+  }
+  45%, 100% {
+    transform: translateX(240%) skewX(-24deg);
+  }
+}
+
+@keyframes skyshot-sparkle-dance {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-14deg) scale(1.2);
+  }
+  50% {
+    transform: rotate(12deg) scale(1.08);
+  }
+  75% {
+    transform: rotate(-6deg) scale(1.18);
+  }
+}
+
+.animate-skyshot-btn {
+  animation: skyshot-glow-breathe 2.1s ease-in-out infinite;
+}
+
+.animate-skyshot-ring {
+  animation: skyshot-ring-pulse 2.1s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.animate-skyshot-shimmer {
+  animation: skyshot-shimmer-sweep 2.6s ease-in-out infinite;
+}
+
+.animate-skyshot-sparkle {
+  animation: skyshot-sparkle-dance 1.9s ease-in-out infinite;
+}
+
+/* ============================================================================
+   PICSINE GOLD ENVELOPE & BEATING HEART LOGO ANIMATION (Choreographed Splash)
+   Sequence:
+   0.0s - 1.65s: Gold envelope & circular seal draw smoothly
+   1.25s - 2.85s: Broken heart halves drift in, slow down, and snap together
+   2.88s - 4.05s: Unified heart leans smoothly right & left (tilt)
+   4.10s - 6.70s: Heart beats twice with ECG trace, golden rings & PICSINE letters
+   6.55s - 7.65s: Smooth warm golden screen brighten transition into interface
+   ============================================================================ */
+.picsine-logo-svg .pl-fb {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.picsine-logo-svg .pl-half-l {
+  transform-box: fill-box;
+  transform-origin: 100% 100%;
+}
+.picsine-logo-svg .pl-half-r {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+}
+.picsine-logo-svg .pl-ring,
+.picsine-logo-svg .pl-flash,
+.picsine-logo-svg .pl-gloss,
+.picsine-logo-svg .pl-crack,
+.picsine-logo-svg .pl-glint {
+  opacity: 0;
+}
+.picsine-logo-svg .pl-glow {
+  opacity: 0.25;
+  transform: scale(0.9);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .picsine-logo-svg .pl-l,
+  .picsine-logo-svg .pl-half-l,
+  .picsine-logo-svg .pl-half-r,
+  .picsine-logo-svg .pl-inner,
+  .picsine-logo-svg .pl-gwrap {
+    opacity: 0;
+  }
+}
+
+.picsine-logo-svg.pl-play .pl-draw {
+  stroke-dasharray: 1 2;
+  animation: pl-draw var(--d) var(--t) cubic-bezier(0.65, 0, 0.35, 1) both;
+}
+.picsine-logo-svg.pl-play .pl-half-l {
+  animation: pl-inL 1.6s 1.25s both, pl-appear 0.22s 1.25s both;
+}
+.picsine-logo-svg.pl-play .pl-half-r {
+  animation: pl-inR 1.6s 1.25s both, pl-appear 0.22s 1.25s both;
+}
+.picsine-logo-svg.pl-play .pl-flash {
+  animation: pl-flash 0.85s 2.83s ease-out forwards;
+}
+.picsine-logo-svg.pl-play .pl-crack {
+  animation: pl-crack 1.05s 2.83s ease-out forwards;
+}
+.picsine-logo-svg.pl-play .pl-ring.pl-c {
+  animation: pl-ring 1.05s 2.83s ease-out forwards;
+}
+.picsine-logo-svg.pl-play .pl-tilt {
+  animation: pl-tilt 1.2s 2.9s ease-in-out both;
+}
+.picsine-logo-svg.pl-play .pl-gwrap {
+  animation: pl-appear 0.8s 2.85s both;
+}
+.picsine-logo-svg.pl-play .pl-inner {
+  animation: pl-appear 0.65s 3.0s both;
+}
+.picsine-logo-svg.pl-play .pl-gloss {
+  animation: pl-sweep 2.8s 3.4s ease-in-out infinite both;
+}
+.picsine-logo-svg.pl-play .pl-heartbeat {
+  animation: pl-beat 1.25s 4.15s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-play .pl-glow {
+  animation: pl-glow 1.25s 4.15s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-play .pl-ring.pl-a {
+  animation: pl-ring 1.25s 4.15s ease-out infinite;
+}
+.picsine-logo-svg.pl-play .pl-ring.pl-b {
+  animation: pl-ring 1.25s 4.38s ease-out infinite;
+}
+.picsine-logo-svg.pl-play .pl-ecg {
+  stroke-dasharray: 1 2;
+  animation: pl-ecg 1.25s 4.15s ease-in-out infinite both;
+}
+.picsine-logo-svg.pl-play .pl-tw {
+  animation: pl-tw var(--s, 2.2s) var(--t, 3.2s) ease-in-out infinite both;
+}
+.picsine-logo-svg .pl-l {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.picsine-logo-svg.pl-play .pl-l {
+  animation: pl-letter 0.82s var(--t) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.picsine-logo-svg.pl-play .pl-glint {
+  animation: pl-glint 3.6s 5.05s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-play .pl-float {
+  animation: pl-float 4.6s 4.15s ease-in-out infinite;
+}
+
+/* Fast continuous heartbeat loader variant (used across headers, album colophon, QR passes & loaders) */
+.picsine-logo-svg.pl-loader .pl-draw {
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+}
+.picsine-logo-svg.pl-loader .pl-half-l,
+.picsine-logo-svg.pl-loader .pl-half-r,
+.picsine-logo-svg.pl-loader .pl-inner,
+.picsine-logo-svg.pl-loader .pl-gwrap,
+.picsine-logo-svg.pl-loader .pl-l {
+  opacity: 1 !important;
+}
+.picsine-logo-svg.pl-loader .pl-gloss {
+  animation: pl-sweep 3.2s ease-in-out infinite both;
+}
+.picsine-logo-svg.pl-loader .pl-heartbeat {
+  animation: pl-beat 1.45s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-loader .pl-glow {
+  animation: pl-glow 1.45s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-loader .pl-ring.pl-a {
+  animation: pl-ring 1.45s ease-out infinite;
+}
+.picsine-logo-svg.pl-loader .pl-ring.pl-b {
+  animation: pl-ring 1.45s 0.28s ease-out infinite;
+}
+.picsine-logo-svg.pl-loader .pl-ecg {
+  stroke-dasharray: 1 2;
+  animation: pl-ecg 1.45s ease-in-out infinite both;
+}
+.picsine-logo-svg.pl-loader .pl-tw {
+  animation: pl-tw var(--s, 2.4s) 0.2s ease-in-out infinite both;
+}
+.picsine-logo-svg.pl-loader .pl-glint {
+  animation: pl-glint 3.6s 0.4s ease-in-out infinite;
+}
+.picsine-logo-svg.pl-loader .pl-float {
+  animation: pl-float 4.8s ease-in-out infinite;
+}
+
+@keyframes pl-draw {
+  from { stroke-dashoffset: 1.03; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes pl-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pl-inL {
+  0% {
+    transform: translateX(-170px) rotate(-38deg);
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 0.95);
+  }
+  50% {
+    transform: translateX(-26px) rotate(-7deg);
+    animation-timing-function: linear;
+  }
+  92.5% {
+    transform: translateX(-13px) rotate(-3deg);
+    animation-timing-function: cubic-bezier(0.9, 0, 1, 0.5);
+  }
+  100% { transform: none; }
+}
+@keyframes pl-inR {
+  0% {
+    transform: translateX(170px) rotate(38deg);
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 0.95);
+  }
+  50% {
+    transform: translateX(26px) rotate(7deg);
+    animation-timing-function: linear;
+  }
+  92.5% {
+    transform: translateX(13px) rotate(3deg);
+    animation-timing-function: cubic-bezier(0.9, 0, 1, 0.5);
+  }
+  100% { transform: none; }
+}
+@keyframes pl-flash {
+  from { transform: scale(0.2); opacity: 0.95; }
+  to { transform: scale(3); opacity: 0; }
+}
+@keyframes pl-crack {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes pl-tilt {
+  0% { transform: rotate(0deg); }
+  25% { transform: rotate(9deg); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(-9deg); }
+  100% { transform: rotate(0deg); }
+}
+@keyframes pl-beat {
+  0% { transform: scale(1); }
+  12% { transform: scale(1.18); }
+  24% { transform: scale(0.98); }
+  38% { transform: scale(1.1); }
+  56%, 100% { transform: scale(1); }
+}
+@keyframes pl-glow {
+  0% { opacity: 0.25; transform: scale(0.9); }
+  12% { opacity: 0.96; transform: scale(1.18); }
+  56%, 100% { opacity: 0.25; transform: scale(0.9); }
+}
+@keyframes pl-ring {
+  0% { transform: scale(1); opacity: 0.72; }
+  100% { transform: scale(2.35); opacity: 0; }
+}
+@keyframes pl-sweep {
+  0% { transform: translateX(0); opacity: 0; }
+  8% { opacity: 1; }
+  55% { transform: translateX(200px); opacity: 1; }
+  62%, 100% { transform: translateX(200px); opacity: 0; }
+}
+@keyframes pl-ecg {
+  0% { stroke-dashoffset: 1.03; }
+  35% { stroke-dashoffset: 0; }
+  72% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -1.03; }
+}
+@keyframes pl-tw {
+  0%, 100% { transform: scale(0); opacity: 0; }
+  50% { transform: scale(1); opacity: 1; }
+}
+@keyframes pl-letter {
+  from { opacity: 0; transform: translateY(26px) scale(0.9); filter: blur(8px); }
+  to { opacity: 1; transform: none; filter: blur(0); }
+}
+@keyframes pl-glint {
+  0% { transform: translateX(0); opacity: 0; }
+  5% { opacity: 1; }
+  42% { transform: translateX(700px); opacity: 1; }
+  44%, 100% { transform: translateX(700px); opacity: 0; }
+}
+@keyframes pl-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+/* ============================================================================
+   LUXURY INTERACTIVE BUTTON MICRO-ANIMATIONS (Key Action CTAs)
+   ============================================================================ */
+@keyframes btn-gold-sheen {
+  0% { transform: translateX(-160%) skewX(-24deg); }
+  38%, 100% { transform: translateX(260%) skewX(-24deg); }
+}
+
+.btn-luxury-gold {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.28s ease,
+              background-color 0.22s ease;
+  box-shadow: 0 4px 16px rgba(212, 175, 55, 0.25);
+}
+
+.btn-luxury-gold::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: btn-gold-sheen 3.4s ease-in-out infinite;
+}
+
+.btn-luxury-gold:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.015);
+  box-shadow: 0 8px 26px rgba(212, 175, 55, 0.42);
+}
+
+.btn-luxury-gold:active:not(:disabled) {
+  transform: translateY(0) scale(0.965);
+}
+
+.btn-luxury-interactive {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.25s ease,
+              border-color 0.22s ease,
+              background-color 0.22s ease;
+}
+
+.btn-luxury-interactive:hover:not(:disabled) {
+  transform: translateY(-1.5px) scale(1.015);
+  box-shadow: 0 6px 20px rgba(212, 175, 55, 0.2);
+}
+
+.btn-luxury-interactive:active:not(:disabled) {
+  transform: translateY(0) scale(0.965);
+}
+
+@keyframes open-cover-nudge {
+  0%, 100% {
+    transform: translateY(-50%) translateX(0);
+    box-shadow: 0 0 14px rgba(212, 175, 55, 0.38);
+  }
+  50% {
+    transform: translateY(-50%) translateX(-4px);
+    box-shadow: 0 0 24px rgba(255, 215, 0, 0.72);
+  }
+}
+
+.animate-open-cover-nudge {
+  animation: open-cover-nudge 1.9s ease-in-out infinite;
+}
+
+/* ============================================================================
+   LUXURY QR SCANNER & PASS ANIMATIONS (Laser Sweep, Corner Brackets, Hologram)
+   ============================================================================ */
+@keyframes qr-laser-sweep {
+  0% {
+    transform: translateY(2%);
+    opacity: 0.35;
+  }
+  10% {
+    opacity: 1;
+  }
+  50% {
+    transform: translateY(94%);
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(2%);
+    opacity: 0.35;
+  }
+}
+
+@keyframes qr-bracket-breathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes qr-pass-halo {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.02);
+  }
+}
+
+.animate-qr-laser {
+  animation: qr-laser-sweep 2.8s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.animate-qr-brackets {
+  animation: qr-bracket-breathe 2.4s ease-in-out infinite;
+}
+
+.animate-qr-halo {
+  animation: qr-pass-halo 3.2s ease-in-out infinite;
+}
+
+/* 3D Hardcover Album Book Showcase Hover Depth */
+.album-book-3d {
+  transform: perspective(1100px) rotateY(-8deg) rotateX(1.5deg);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              box-shadow 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .album-book-3d {
+  transform: perspective(1100px) rotateY(-2deg) rotateX(0deg) translateY(-5px) scale(1.02);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picsine-logo-svg.pl-play *,
+  .picsine-logo-svg.pl-loader *,
+  .btn-luxury-gold::after,
+  .animate-open-cover-nudge,
+  .animate-qr-laser,
+  .animate-qr-brackets,
+  .animate-qr-halo {
+    animation: none !important;
+  }
+  .picsine-logo-svg .pl-ring,
+  .picsine-logo-svg .pl-flash,
+  .picsine-logo-svg .pl-gloss,
+  .picsine-logo-svg .pl-crack,
+  .picsine-logo-svg .pl-glow,
+  .picsine-logo-svg .pl-glint {
+    display: none;
+  }
+}
+
+

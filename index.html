@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Picsine — 3D Luxury Photo Album & Cloud Vault SaaS</title>
+    <meta name="description" content="Create instant 3D interactive flipbook photo albums with automatic background music, permanent cloud storage, offline PWA access, and one-tap QR & WhatsApp sharing." />
+    <meta property="og:title" content="Picsine — 3D Luxury Photo Album & Cloud Vault SaaS" />
+    <meta property="og:description" content="Create instant 3D interactive flipbook photo albums with automatic background music, permanent cloud storage, offline PWA access, and one-tap QR & WhatsApp sharing." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#0A0A0C" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Picsine" />
+    <link rel="apple-touch-icon" href="/assets/aistudio/picsine-logo_bebbdb54.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400;1,600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body class="bg-[#FAF8F5] dark:bg-[#0A0A0C] text-[#141413] dark:text-[#F5F2EB] antialiased selection:bg-[#D4AF37]/30">
+    <!-- Instant server-rendered fallback shell matching the Picsine Gold Envelope-Heart Logo -->
+    <div id="root">
+      <div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#000000;color:#e8cf90;font-family:'Cinzel',Georgia,serif;padding:24px;text-align:center;">
+        <svg viewBox="380 170 860 780" style="width:min(70vw,340px);height:auto;overflow:visible;" aria-label="Picsine">
+          <defs>
+            <linearGradient id="preGold" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#a88540"/>
+              <stop offset="50%" stop-color="#f4e0a6"/>
+              <stop offset="100%" stop-color="#c9a24a"/>
+            </linearGradient>
+          </defs>
+          <rect x="438.5" y="229.5" width="742" height="513" rx="36" fill="none" stroke="url(#preGold)" stroke-width="17" stroke-linejoin="round"/>
+          <path d="M442 262 L720 471 M1176 262 L898 471" fill="none" stroke="url(#preGold)" stroke-width="15"/>
+          <path d="M456 726 L695 499 M1167 726 L923 499" fill="none" stroke="url(#preGold)" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="809" cy="547" r="95" fill="none" stroke="url(#preGold)" stroke-width="14"/>
+          <path d="M809 523 C795 498 750 498 750 541 C750 576 785 606 809 624 C833 606 869 576 869 541 C869 498 823 498 809 523 Z" fill="url(#preGold)"/>
+          <text x="809" y="890" text-anchor="middle" font-size="96" letter-spacing="18" fill="url(#preGold)">PICSINE</text>
+        </svg>
+      </div>
+    </div>
+    <script>
+      // Clear any stale workbox precache that might have cached a production index.html during dev preview
+      if ('serviceWorker' in navigator && window.location.hostname.includes('ais-dev')) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            if (registrations[i].active && registrations[i].active.scriptURL.includes('/sw.js')) {
+              registrations[i].unregister();
+            }
+          }
+        }).catch(function() {});
+      }
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
