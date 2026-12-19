@@ -425,7 +425,7 @@ export const PicsineIntroSplash: React.FC<PicsineIntroSplashProps> = ({
           transition={{ delay: 4.3, duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
           className="mt-2 font-editorial text-lg sm:text-2xl italic tracking-wide text-[#f3e5ab]/90 text-center"
         >
-          Heirloom 3D Photo Books &amp; Permanent Cloud Vault
+          Heirloom 3D Photo Books &amp; Digital Greeting Studio
         </motion.p>
       </motion.div>
 

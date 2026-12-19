@@ -22,7 +22,7 @@ interface AdminUserRecord {
   displayName: string;
   photoUrl?: string | null;
   isAdmin: boolean;
-  proStatus?: 'owner_unlimited' | 'pro_30_days' | 'free_demo';
+  proStatus?: 'owner_unlimited' | 'pro_30_days' | 'ultra_premium_180_days' | 'free_demo';
   proDaysRemaining?: number;
   proExpiresAt?: string | null;
   albumCount: number;
@@ -44,10 +44,12 @@ interface AdminStorageMetrics {
   totalPhotos: number;
 }
 
-interface AdminRazorpayOverview {
+interface AdminCashfreeOverview {
   merchantName: string;
-  razorpayConfigured: boolean;
+  cashfreeConfigured: boolean;
+  cashfreeMode: 'sandbox' | 'production';
   proPriceInr: number;
+  ultraPriceInr: number;
   totalActiveProUsers: number;
   totalRevenueInr: number;
 }
@@ -70,7 +72,7 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
 
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
   const [storage, setStorage] = useState<AdminStorageMetrics | null>(null);
-  const [razorpayStats, setRazorpayStats] = useState<AdminRazorpayOverview | null>(null);
+  const [cashfreeStats, setCashfreeStats] = useState<AdminCashfreeOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -101,10 +103,12 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
       const data = await res.json();
       setUsers(data.users || []);
       setStorage(data.storage || null);
-      setRazorpayStats({
-        merchantName: data.merchantName || 'Digital vault by chandan sir',
-        razorpayConfigured: Boolean(data.razorpayConfigured),
-        proPriceInr: data.proPriceInr || 199,
+      setCashfreeStats({
+        merchantName: data.merchantName || 'Picsine',
+        cashfreeConfigured: Boolean(data.cashfreeConfigured),
+        cashfreeMode: data.cashfreeMode === 'sandbox' ? 'sandbox' : 'production',
+        proPriceInr: data.proPriceInr || 139,
+        ultraPriceInr: data.ultraPriceInr || 589,
         totalActiveProUsers: data.totalActiveProUsers || 0,
         totalRevenueInr: data.totalRevenueInr || 0,
       });
@@ -145,10 +149,12 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
       if (data.overview) {
         setUsers(data.overview.users || []);
         setStorage(data.overview.storage || null);
-        setRazorpayStats({
-          merchantName: data.overview.merchantName || 'Digital vault by chandan sir',
-          razorpayConfigured: Boolean(data.overview.razorpayConfigured),
-          proPriceInr: data.overview.proPriceInr || 199,
+        setCashfreeStats({
+          merchantName: data.overview.merchantName || 'Picsine',
+          cashfreeConfigured: Boolean(data.overview.cashfreeConfigured),
+          cashfreeMode: data.overview.cashfreeMode === 'sandbox' ? 'sandbox' : 'production',
+          proPriceInr: data.overview.proPriceInr || 139,
+          ultraPriceInr: data.overview.ultraPriceInr || 589,
           totalActiveProUsers: data.overview.totalActiveProUsers || 0,
           totalRevenueInr: data.overview.totalRevenueInr || 0,
         });
@@ -233,57 +239,64 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                 </button>
               </div>
 
-              {/* Razorpay Pro Subscriptions & Revenue Card */}
-              {razorpayStats && (
+              {/* Cashfree Ultra Subscriptions & Revenue Card */}
+              {cashfreeStats && (
                 <div className="rounded-2xl border border-[#D4AF37]/35 bg-white dark:bg-[#16161C] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
                       <Crown className="w-5 h-5 text-[#D4AF37]" />
                       <div>
                         <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
-                          Razorpay 30-Day Picsine Ultra Plan &amp; Revenue
+                          Cashfree Picsine Plans (Pro &amp; Ultra Premium) &amp; Revenue
                         </h3>
                         <p className="text-xs text-neutral-500">
-                          Merchant Account Name: <strong className="text-[#996515] dark:text-[#F3E5AB]">{razorpayStats.merchantName}</strong>
+                          Merchant Account Name: <strong className="text-[#996515] dark:text-[#F3E5AB]">{cashfreeStats.merchantName}</strong>
                         </p>
                       </div>
                     </div>
 
                     <div
                       className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                        razorpayStats.razorpayConfigured
+                        cashfreeStats.cashfreeConfigured
                           ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/35'
                           : 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35'
                       }`}
                     >
                       <ShieldCheck className="w-3.5 h-3.5" />
                       <span>
-                        {razorpayStats.razorpayConfigured
-                          ? 'Razorpay Live Keys Connected'
-                          : 'Razorpay Keys Pending in Secrets'}
+                        {cashfreeStats.cashfreeConfigured
+                          ? `Cashfree ${cashfreeStats.cashfreeMode === 'sandbox' ? 'Sandbox' : 'Live'} Keys Connected`
+                          : 'Cashfree Keys Pending in Secrets'}
                       </span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-neutral-200/70 dark:border-neutral-800">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-neutral-200/70 dark:border-neutral-800">
                     <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#111116] p-3">
-                      <span className="text-[11px] text-neutral-500">Pro Plan Price (30 Days)</span>
+                      <span className="text-[11px] text-neutral-500">Pro Plan (30 Days)</span>
                       <p className="mt-0.5 font-mono text-lg font-bold text-[#996515] dark:text-[#D4AF37] tabular-nums flex items-center gap-1">
                         <IndianRupee className="w-4 h-4" />
-                        <span>{razorpayStats.proPriceInr}</span>
+                        <span>{cashfreeStats.proPriceInr}</span>
                       </p>
                     </div>
                     <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#111116] p-3">
-                      <span className="text-[11px] text-neutral-500">Active Pro Subscribers</span>
+                      <span className="text-[11px] text-neutral-500">Ultra Premium (6 Mo)</span>
+                      <p className="mt-0.5 font-mono text-lg font-bold text-[#996515] dark:text-[#FFD700] tabular-nums flex items-center gap-1">
+                        <IndianRupee className="w-4 h-4" />
+                        <span>{cashfreeStats.ultraPriceInr}</span>
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#111116] p-3">
+                      <span className="text-[11px] text-neutral-500">Active Paid Users</span>
                       <p className="mt-0.5 font-mono text-lg font-bold text-neutral-900 dark:text-white tabular-nums">
-                        {razorpayStats.totalActiveProUsers} Users
+                        {cashfreeStats.totalActiveProUsers} Users
                       </p>
                     </div>
                     <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#111116] p-3">
-                      <span className="text-[11px] text-neutral-500">Verified Razorpay Revenue</span>
+                      <span className="text-[11px] text-neutral-500">Verified Cashfree Revenue</span>
                       <p className="mt-0.5 font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums flex items-center gap-1">
                         <IndianRupee className="w-4 h-4" />
-                        <span>{razorpayStats.totalRevenueInr.toLocaleString('en-IN')}</span>
+                        <span>{cashfreeStats.totalRevenueInr.toLocaleString('en-IN')}</span>
                       </p>
                     </div>
                   </div>
@@ -292,23 +305,23 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                   <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#111116] p-4 text-xs text-neutral-700 dark:text-neutral-300 space-y-1.5">
                     <div className="flex items-center gap-1.5 font-semibold text-[#996515] dark:text-[#F3E5AB]">
                       <KeyRound className="w-3.5 h-3.5" />
-                      <span>Razorpay ID &amp; Secret Key Setup Guide (How It Works)</span>
+                      <span>Cashfree App ID &amp; Secret Key Setup Guide (How It Works)</span>
                     </div>
                     <ol className="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed text-neutral-600 dark:text-neutral-400">
                       <li>
-                        Razorpay Dashboard (<strong className="text-neutral-800 dark:text-neutral-200">dashboard.razorpay.com</strong>) me login karke{' '}
-                        <strong className="text-neutral-800 dark:text-neutral-200">Account &amp; Settings &rarr; API Keys</strong> me jayein aur{' '}
-                        <strong>Key Id</strong> + <strong>Key Secret</strong> generate karein.
+                        Sign in to the Cashfree Merchant Dashboard (<strong className="text-neutral-800 dark:text-neutral-200">merchant.cashfree.com</strong>), go to{' '}
+                        <strong className="text-neutral-800 dark:text-neutral-200">Developers &rarr; Payment Gateway &rarr; API Keys</strong>, and copy your{' '}
+                        <strong>App ID</strong> and <strong>Secret Key</strong>. Set your checkout Brand / Display Name to <strong>Picsine</strong>.
                       </li>
                       <li>
-                        Business / Display Name me <strong>Digital vault by chandan sir</strong> set rakhein (yahi naam checkout popup par bhi dikhta hai).
+                        Save <code className="font-mono text-[#D4AF37]">CASHFREE_APP_ID</code> and{' '}
+                        <code className="font-mono text-[#D4AF37]">CASHFREE_SECRET_KEY</code> in <strong>Settings &rarr; Secrets</strong> (optional env: <code className="font-mono">CASHFREE_PRO_PRICE_INR=&quot;139&quot;</code>, <code className="font-mono">CASHFREE_ULTRA_PRICE_INR=&quot;589&quot;</code>).
                       </li>
                       <li>
-                        App ke <strong>Settings &rarr; Secrets</strong> me <code className="font-mono text-[#D4AF37]">RAZORPAY_KEY_ID</code> aur{' '}
-                        <code className="font-mono text-[#D4AF37]">RAZORPAY_KEY_SECRET</code> save karein (optional: <code className="font-mono">RAZORPAY_PRO_PRICE_INR</code>, default 199).
+                        Optional Webhook Security: In Cashfree Dashboard &rarr; Webhooks, add <code className="font-mono text-[#D4AF37]">https://picsine.ai.studio/api/cashfree/webhook</code>.
                       </li>
                       <li>
-                        Jab koi user <strong>Pay &amp; Upgrade</strong> karega, server HMAC-SHA256 signature verify karke us user ke liye turant <strong>30 Days Pro</strong> chalu kar dega, aur paisa seedha aapke Razorpay linked bank account me jayega.
+                        After every payment, the server verifies the order status directly with Cashfree APIs and HMAC-SHA256 webhook signatures before unlocking the user&apos;s <strong>Pro Plan (30 Days)</strong> or <strong>Ultra Premium Plan (6 Months)</strong> — preventing any client-side tampering.
                       </li>
                     </ol>
                   </div>
@@ -436,6 +449,10 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                               {u.isAdmin || u.proStatus === 'owner_unlimited' ? (
                                 <span className="text-[#996515] dark:text-[#D4AF37] font-semibold">
                                   OWNER · FREE UNLIMITED
+                                </span>
+                              ) : u.proStatus === 'ultra_premium_180_days' ? (
+                                <span className="text-[#996515] dark:text-[#FFD700] font-semibold">
+                                  ULTRA PREMIUM · {u.proDaysRemaining || 180}d LEFT
                                 </span>
                               ) : u.proStatus === 'pro_30_days' ? (
                                 <span className="text-emerald-600 dark:text-emerald-400 font-semibold">

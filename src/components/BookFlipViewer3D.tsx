@@ -1086,7 +1086,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
                 Crafted with Picsine 3D Album Studio
               </p>
               <p className="mt-0.5 text-[9px] sm:text-[10px] font-mono text-[#D4AF37]/80">
-                PERMANENT CLOUD VAULT · ZERO-DELETE GUARANTEE
+                PICSINE STUDIO · INTERACTIVE 3D PHOTO BOOK
               </p>
             </div>
           </RoyalBlackGoldPageFrame>

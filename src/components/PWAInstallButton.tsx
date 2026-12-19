@@ -92,7 +92,7 @@ export const PWAInstallButton: React.FC = () => {
               Save Picsine for Offline Album Viewing
             </h3>
             <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-              Your albums and photos are automatically cached in your browser&apos;s IndexedDB Offline Vault so you can flip through them without internet.
+              Your albums and photos are automatically cached in your browser&apos;s local offline cache so you can flip through them without internet.
             </p>
             <div className="mt-4 space-y-2 text-xs text-neutral-700 dark:text-neutral-300 border-t border-neutral-200 dark:border-neutral-800 pt-4">
               {isIOS ? (
@@ -145,7 +145,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2.5 rounded-xl border border-[#D4AF37]/50 bg-[#121216] px-4 py-2.5 text-xs font-medium text-[#F3E5AB] shadow-xl">
       <WifiOff className="w-4 h-4 text-[#D4AF37]" />
-      <span>Offline Vault Active — Viewing locally cached albums without internet</span>
+      <span>Offline Mode Active — Viewing locally cached albums without internet</span>
     </div>
   );
 };

@@ -18,10 +18,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Picsine — 3D Luxury Photo Album & Cloud Vault',
+          name: 'Picsine — Personalized 3D Photo Album & Digital Greeting Studio',
           short_name: 'Picsine',
           description:
-            'Create instant 3D interactive flipbook photo albums with automatic background music, permanent cloud storage, offline access, and QR & WhatsApp sharing.',
+            'Design interactive 3D flipbook wedding and couple photo albums with personal greeting audio, instant QR greeting pass sharing, and offline viewing.',
           theme_color: '#0A0A0C',
           background_color: '#0A0A0C',
           display: 'standalone',
@@ -49,6 +49,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [

@@ -2,29 +2,125 @@
 import { db } from './index.ts';
 import { users, albums, albumPages, subscriptions } from './schema.ts';
 import { eq, desc, asc, and, gt } from 'drizzle-orm';
+import { SHOWCASE_DEMO_ALBUMS } from '../data/showcaseAlbums.ts';
 
 export const MASTER_ADMIN_EMAIL = 'cv8715833@gmail.com';
-export const RAZORPAY_MERCHANT_NAME = 'Digital vault by chandan sir';
+export const MERCHANT_DISPLAY_NAME = 'Picsine';
 
 export function isMasterAdminEmail(email?: string | null): boolean {
   return (email || '').trim().toLowerCase() === MASTER_ADMIN_EMAIL.toLowerCase();
 }
 
+export function getCashfreeServerConfig(): {
+  appId: string;
+  secretKey: string;
+  configured: boolean;
+  mode: 'sandbox' | 'production';
+  apiBaseUrl: string;
+} {
+  const appId = (process.env.CASHFREE_APP_ID || process.env.CASHFREE_CLIENT_ID || '').trim();
+  const secretKey = (process.env.CASHFREE_SECRET_KEY || process.env.CASHFREE_CLIENT_SECRET || '').trim();
+  const explicitEnv = (process.env.CASHFREE_ENV || '').trim().toLowerCase();
+
+  let mode: 'sandbox' | 'production' = 'production';
+  if (explicitEnv === 'sandbox' || explicitEnv === 'test') {
+    mode = 'sandbox';
+  } else if (explicitEnv === 'production' || explicitEnv === 'prod') {
+    mode = 'production';
+  } else if (appId.startsWith('TEST') || secretKey.startsWith('cfsk_ma_test_')) {
+    mode = 'sandbox';
+  }
+
+  return {
+    appId,
+    secretKey,
+    configured: Boolean(appId && secretKey),
+    mode,
+    apiBaseUrl: mode === 'sandbox' ? 'https://sandbox.cashfree.com/pg' : 'https://api.cashfree.com/pg',
+  };
+}
+
+export type SubscriptionPlanId = 'pro_30_days' | 'ultra_premium_180_days';
+
+export interface SubscriptionPlanDTO {
+  id: SubscriptionPlanId;
+  name: string;
+  priceInr: number;
+  durationDays: number;
+  validityLabel: string;
+  shortLabel: string;
+  badge?: string;
+  monthlyEquivalentInr: number;
+  savingsInr: number;
+}
+
 export function getProPlanPriceInr(): number {
-  const raw = Number(process.env.RAZORPAY_PRO_PRICE_INR || 199);
-  if (!Number.isFinite(raw) || raw < 1 || raw > 99999) return 199;
+  const raw = Number(
+    process.env.CASHFREE_PRO_PRICE_INR ||
+      process.env.PRO_PLAN_PRICE_INR ||
+      139
+  );
+  if (!Number.isFinite(raw) || raw < 1 || raw > 99999) return 139;
   return Math.round(raw);
+}
+
+export function getUltraPremiumPlanPriceInr(): number {
+  const raw = Number(
+    process.env.CASHFREE_ULTRA_PRICE_INR ||
+      process.env.ULTRA_PREMIUM_PRICE_INR ||
+      589
+  );
+  if (!Number.isFinite(raw) || raw < 1 || raw > 99999) return 589;
+  return Math.round(raw);
+}
+
+export function getSubscriptionPlans(): SubscriptionPlanDTO[] {
+  const proPrice = getProPlanPriceInr();
+  const ultraPrice = getUltraPremiumPlanPriceInr();
+  const savings = Math.max(0, proPrice * 6 - ultraPrice);
+
+  return [
+    {
+      id: 'pro_30_days',
+      name: 'Pro Plan',
+      priceInr: proPrice,
+      durationDays: 30,
+      validityLabel: '30 Days (1 Month)',
+      shortLabel: '30 Days',
+      monthlyEquivalentInr: proPrice,
+      savingsInr: 0,
+    },
+    {
+      id: 'ultra_premium_180_days',
+      name: 'Ultra Premium Plan',
+      priceInr: ultraPrice,
+      durationDays: 180,
+      validityLabel: '6 Months (180 Days)',
+      shortLabel: '6 Months',
+      badge: savings > 0 ? `BEST VALUE · SAVE ₹${savings}` : 'BEST VALUE',
+      monthlyEquivalentInr: Math.round(ultraPrice / 6),
+      savingsInr: savings,
+    },
+  ];
+}
+
+export function getSubscriptionPlanById(planId: unknown): SubscriptionPlanDTO | null {
+  if (typeof planId !== 'string') return null;
+  const cleaned = planId.trim() as SubscriptionPlanId;
+  return getSubscriptionPlans().find((p) => p.id === cleaned) || null;
 }
 
 export interface UserSubscriptionStatus {
   hasAccess: boolean;
   isOwnerAdmin: boolean;
-  planType: 'owner_unlimited' | 'pro_30_days' | 'free_demo_viewer';
+  planType: 'owner_unlimited' | 'pro_30_days' | 'ultra_premium_180_days' | 'free_demo_viewer';
+  planLabel: string;
   daysRemaining: number | null;
   startsAt: string | null;
   expiresAt: string | null;
   merchantName: string;
   priceInr: number;
+  ultraPriceInr: number;
 }
 
 export async function getUserSubscriptionStatus(
@@ -32,16 +128,19 @@ export async function getUserSubscriptionStatus(
   email?: string | null
 ): Promise<UserSubscriptionStatus> {
   const priceInr = getProPlanPriceInr();
+  const ultraPriceInr = getUltraPremiumPlanPriceInr();
   if (isMasterAdminEmail(email)) {
     return {
       hasAccess: true,
       isOwnerAdmin: true,
       planType: 'owner_unlimited',
+      planLabel: 'Owner Unlimited',
       daysRemaining: null,
       startsAt: null,
       expiresAt: null,
-      merchantName: RAZORPAY_MERCHANT_NAME,
+      merchantName: MERCHANT_DISPLAY_NAME,
       priceInr,
+      ultraPriceInr,
     };
   }
 
@@ -63,15 +162,18 @@ export async function getUserSubscriptionStatus(
     const exp = new Date(activeRows[0].expiresAt);
     const msLeft = Math.max(0, exp.getTime() - now.getTime());
     const daysRemaining = Math.max(1, Math.ceil(msLeft / (1000 * 60 * 60 * 24)));
+    const isUltra = activeRows[0].planName === 'ultra_premium_180_days';
     return {
       hasAccess: true,
       isOwnerAdmin: false,
-      planType: 'pro_30_days',
+      planType: isUltra ? 'ultra_premium_180_days' : 'pro_30_days',
+      planLabel: isUltra ? 'Ultra Premium Plan' : 'Pro Plan',
       daysRemaining,
       startsAt: activeRows[0].startsAt ? new Date(activeRows[0].startsAt).toISOString() : null,
       expiresAt: exp.toISOString(),
-      merchantName: RAZORPAY_MERCHANT_NAME,
+      merchantName: MERCHANT_DISPLAY_NAME,
       priceInr,
+      ultraPriceInr,
     };
   }
 
@@ -79,31 +181,34 @@ export async function getUserSubscriptionStatus(
     hasAccess: false,
     isOwnerAdmin: false,
     planType: 'free_demo_viewer',
+    planLabel: 'Free Demo Viewer',
     daysRemaining: 0,
     startsAt: null,
     expiresAt: null,
-    merchantName: RAZORPAY_MERCHANT_NAME,
+    merchantName: MERCHANT_DISPLAY_NAME,
     priceInr,
+    ultraPriceInr,
   };
 }
 
-export async function createRazorpayOrderRecord(input: {
+export async function createCashfreeOrderRecord(input: {
   userUid: string;
   userEmail: string;
+  planName: SubscriptionPlanId;
   amountPaise: number;
   currency: string;
-  razorpayOrderId: string;
+  orderId: string;
 }) {
   const [row] = await db
     .insert(subscriptions)
     .values({
       userUid: input.userUid,
       userEmail: input.userEmail,
-      planName: 'pro_30_days',
+      planName: input.planName,
       status: 'created',
       amountPaise: input.amountPaise,
       currency: input.currency,
-      razorpayOrderId: input.razorpayOrderId,
+      razorpayOrderId: input.orderId,
     })
     .returning();
   return row;
@@ -118,24 +223,36 @@ export async function getSubscriptionOrderByOrderId(orderId: string) {
   return rows[0] || null;
 }
 
-export async function activateRazorpaySubscription(input: {
-  razorpayOrderId: string;
-  razorpayPaymentId: string;
-  razorpaySignature: string;
+export async function activateCashfreeSubscription(input: {
+  orderId: string;
+  cfPaymentId: string;
+  verificationProof: string;
 }) {
+  const existing = await getSubscriptionOrderByOrderId(input.orderId);
+  if (!existing) {
+    throw new Error('Subscription order record not found.');
+  }
+
+  // Idempotent protection: if already activated for this order, do not shift dates on repeat verify/webhook calls
+  if (existing.status === 'active' && existing.expiresAt) {
+    return existing;
+  }
+
+  // Derive validity strictly from the server-recorded plan stored at order creation time
+  const durationDays = existing.planName === 'ultra_premium_180_days' ? 180 : 30;
   const now = new Date();
-  const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const expiresAt = new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
   const [updated] = await db
     .update(subscriptions)
     .set({
       status: 'active',
-      razorpayPaymentId: input.razorpayPaymentId,
-      razorpaySignature: input.razorpaySignature,
+      razorpayPaymentId: input.cfPaymentId,
+      razorpaySignature: input.verificationProof,
       startsAt: now,
       expiresAt,
     })
-    .where(eq(subscriptions.razorpayOrderId, input.razorpayOrderId))
+    .where(eq(subscriptions.razorpayOrderId, input.orderId))
     .returning();
 
   return updated;
@@ -379,6 +496,9 @@ export async function getUserAlbumsWithPages(uid: string) {
     const userCreatedAlbums = rawUserAlbums.filter(
       (a) =>
         !a.slug.startsWith('eternal-gaze-') &&
+        !a.slug.startsWith('noor-e-nazar-') &&
+        !a.slug.startsWith('ishq-mohabbat-') &&
+        !a.slug.startsWith('dil-ki-dhadkan-') &&
         !a.slug.startsWith('royal-udaipur-') &&
         !a.slug.startsWith('twilight-soiree-')
     );
@@ -411,38 +531,17 @@ export async function getAlbumBySlugPublic(slug: string) {
       return null;
     }
 
-    let found = await db
+    const found = await db
       .select()
       .from(albums)
       .where(and(eq(albums.slug, cleanSlug), eq(albums.isPublic, true)));
 
-    // If a starter demo slug was scanned before vault seed, ensure starter albums exist and match
-    if (
-      !found.length &&
-      (cleanSlug.startsWith('eternal-gaze') ||
-        cleanSlug.startsWith('royal-udaipur') ||
-        cleanSlug.startsWith('twilight-'))
-    ) {
-      await getOrCreateUser('picsine-public-vault', MASTER_ADMIN_EMAIL, 'Picsine Public Studio', '');
-      await ensureStarterAlbumsForUser('picsine-public-vault');
-      const vaultPublic = await db
-        .select()
-        .from(albums)
-        .where(and(eq(albums.userUid, 'picsine-public-vault'), eq(albums.isPublic, true)))
-        .orderBy(desc(albums.createdAt));
-      const matched = vaultPublic.find((a) =>
-        cleanSlug.startsWith('eternal-gaze')
-          ? a.slug.startsWith('eternal-gaze')
-          : cleanSlug.startsWith('royal-udaipur')
-          ? a.slug.startsWith('royal-udaipur')
-          : a.slug.startsWith('twilight-')
-      );
-      if (matched) {
-        found = [matched];
-      }
-    }
-
     if (!found.length) {
+      // Serve curated 8-page public showcase albums cleanly for QR / WhatsApp preview links
+      const showcaseMatch = SHOWCASE_DEMO_ALBUMS.find((a) => a.slug === cleanSlug);
+      if (showcaseMatch) {
+        return showcaseMatch;
+      }
       return null;
     }
 
@@ -466,7 +565,7 @@ export async function getAlbumBySlugPublic(slug: string) {
     };
   } catch (error) {
     console.error('Database query failed in getAlbumBySlugPublic:', error);
-    throw new Error('Failed to fetch shared album from cloud vault.', { cause: error });
+    throw new Error('Failed to fetch shared album from studio database.', { cause: error });
   }
 }
 
@@ -531,7 +630,7 @@ export async function createNewAlbum(input: CreateAlbumInput) {
     };
   } catch (error) {
     console.error('Database query failed in createNewAlbum:', error);
-    throw new Error('Failed to save new album to permanent cloud storage.', { cause: error });
+    throw new Error('Failed to save new album to studio database.', { cause: error });
   }
 }
 
@@ -762,7 +861,9 @@ export async function getAdminSystemOverview() {
         proStatus: isAdmin
           ? 'owner_unlimited'
           : activeSub
-          ? 'pro_30_days'
+          ? activeSub.planName === 'ultra_premium_180_days'
+            ? 'ultra_premium_180_days'
+            : 'pro_30_days'
           : 'free_demo',
         proDaysRemaining,
         proExpiresAt: activeSub?.expiresAt || null,
@@ -772,13 +873,15 @@ export async function getAdminSystemOverview() {
       };
     });
 
+    const cfConfig = getCashfreeServerConfig();
+
     return {
       adminEmail: MASTER_ADMIN_EMAIL,
-      merchantName: RAZORPAY_MERCHANT_NAME,
-      razorpayConfigured: Boolean(
-        process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-      ),
+      merchantName: MERCHANT_DISPLAY_NAME,
+      cashfreeConfigured: cfConfig.configured,
+      cashfreeMode: cfConfig.mode,
       proPriceInr: getProPlanPriceInr(),
+      ultraPriceInr: getUltraPremiumPlanPriceInr(),
       totalActiveProUsers,
       totalRevenueInr,
       users: enrichedUsers,

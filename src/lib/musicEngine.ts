@@ -357,6 +357,85 @@ class PicsineMusicEngine {
     this.playSkyShotLaunchSound();
   }
 
+  /**
+   * Authentic Diwali Ground Chakri (Zameen Chakri) Spinning Sound:
+   * Smooth, unhurried centrifugal propellant fizz + sparkling crackle spiral for ~4.2s.
+   */
+  public playChakriSpinSound() {
+    try {
+      this.ensureContext();
+      if (!this.ctx || !this.sfxBus || !this.cachedPropellantBuffer || !this.cachedCrackleBuffer) {
+        return;
+      }
+      const now = this.ctx.currentTime;
+
+      // 1. Smooth spinning propellant jet ("shh-vrr-shhh-vrrr") modulated by rotation LFO
+      const spinNoise = this.ctx.createBufferSource();
+      spinNoise.buffer = this.cachedPropellantBuffer;
+      spinNoise.loop = true;
+      spinNoise.playbackRate.setValueAtTime(1.15, now);
+
+      const band = this.ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.setValueAtTime(950, now);
+      band.frequency.exponentialRampToValueAtTime(2400, now + 0.9);
+      band.frequency.setValueAtTime(2200, now + 2.8);
+      band.frequency.exponentialRampToValueAtTime(1100, now + 4.15);
+      band.Q.setValueAtTime(1.3, now);
+
+      // Rotational swirl LFO modulates filter like a visible spinning wheel
+      const lfo = this.ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(5, now);
+      lfo.frequency.exponentialRampToValueAtTime(14, now + 0.9);
+      lfo.frequency.exponentialRampToValueAtTime(7, now + 4.15);
+
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.setValueAtTime(420, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(band.frequency);
+
+      const spinGain = this.ctx.createGain();
+      spinGain.gain.setValueAtTime(0.005, now);
+      spinGain.gain.linearRampToValueAtTime(0.18, now + 0.28);
+      spinGain.gain.setValueAtTime(0.16, now + 3.0);
+      spinGain.gain.exponentialRampToValueAtTime(0.002, now + 4.2);
+
+      spinNoise.connect(band);
+      band.connect(spinGain);
+      spinGain.connect(this.sfxBus);
+
+      lfo.start(now);
+      spinNoise.start(now);
+      lfo.stop(now + 4.25);
+      spinNoise.stop(now + 4.25);
+
+      // 2. Crisp sparkling Diwali chakri crackle overlay
+      const crackle = this.ctx.createBufferSource();
+      crackle.buffer = this.cachedCrackleBuffer;
+      crackle.loop = true;
+      crackle.playbackRate.setValueAtTime(1.25, now);
+
+      const crackleFilter = this.ctx.createBiquadFilter();
+      crackleFilter.type = 'highpass';
+      crackleFilter.frequency.setValueAtTime(2300, now);
+
+      const crackleGain = this.ctx.createGain();
+      crackleGain.gain.setValueAtTime(0.01, now);
+      crackleGain.gain.linearRampToValueAtTime(0.15, now + 0.35);
+      crackleGain.gain.setValueAtTime(0.14, now + 2.9);
+      crackleGain.gain.exponentialRampToValueAtTime(0.002, now + 4.2);
+
+      crackle.connect(crackleFilter);
+      crackleFilter.connect(crackleGain);
+      crackleGain.connect(this.sfxBus);
+      crackle.start(now);
+      crackle.stop(now + 4.25);
+    } catch {
+      // Ignore if audio context is blocked
+    }
+  }
+
   public pauseMusic() {
     this.isPlaying = false;
     if (this.customAudioEl && !this.customAudioEl.paused) {

@@ -7,13 +7,17 @@ import * as dotenv from 'dotenv';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
 import {
   MASTER_ADMIN_EMAIL,
-  RAZORPAY_MERCHANT_NAME,
+  MERCHANT_DISPLAY_NAME,
+  getCashfreeServerConfig,
   isMasterAdminEmail,
   getProPlanPriceInr,
+  getUltraPremiumPlanPriceInr,
+  getSubscriptionPlans,
+  getSubscriptionPlanById,
   getUserSubscriptionStatus,
-  createRazorpayOrderRecord,
+  createCashfreeOrderRecord,
   getSubscriptionOrderByOrderId,
-  activateRazorpaySubscription,
+  activateCashfreeSubscription,
   getOrCreateUser,
   getUserAlbumsWithPages,
   getAlbumBySlugPublic,
@@ -29,21 +33,243 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const CASHFREE_API_VERSION = '2025-01-01';
+const ORDER_ID_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
+const UID_REGEX = /^[A-Za-z0-9_:-]{3,128}$/;
+
+interface RateLimitBucket {
+  count: number;
+  resetAt: number;
+}
+
+function createRateLimiter(options: { windowMs: number; maxRequests: number; keyPrefix: string }) {
+  const buckets = new Map<string, RateLimitBucket>();
+
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    // Periodically prune expired buckets to keep memory bounded
+    if (buckets.size > 2000) {
+      for (const [key, entry] of buckets.entries()) {
+        if (entry.resetAt <= now) {
+          buckets.delete(key);
+        }
+      }
+    }
+
+    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
+    const uid = (req as AuthRequest).user?.uid || '';
+    const bucketKey = `${options.keyPrefix}:${clientIp}:${uid}`;
+    const existing = buckets.get(bucketKey);
+
+    if (!existing || existing.resetAt <= now) {
+      buckets.set(bucketKey, { count: 1, resetAt: now + options.windowMs });
+      return next();
+    }
+
+    if (existing.count >= options.maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((existing.resetAt - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSec));
+      return res.status(429).json({
+        error: 'Too many requests. Please wait a few moments and try again.',
+      });
+    }
+
+    existing.count += 1;
+    next();
+  };
+}
+
+function getTrustedAppOrigin(req: express.Request): string {
+  const allowlist = new Set<string>([
+    'https://picsine.ai.studio',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ]);
+
+  const envUrl = (process.env.APP_URL || '').trim();
+  if (envUrl) {
+    try {
+      const parsedEnv = new URL(envUrl);
+      if (parsedEnv.protocol === 'https:' || parsedEnv.protocol === 'http:') {
+        allowlist.add(parsedEnv.origin);
+      }
+    } catch {
+      // Ignore malformed APP_URL
+    }
+  }
+
+  const candidateOrigin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (candidateOrigin) {
+    try {
+      const parsed = new URL(candidateOrigin);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        allowlist.has(parsed.origin) ||
+        (parsed.protocol === 'https:' &&
+          (host === 'picsine.ai.studio' ||
+            host.endsWith('.run.app') ||
+            host.endsWith('.ai.studio')))
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed Origin header
+    }
+  }
+
+  const hostHeader = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (hostHeader) {
+    const cleanHost = hostHeader.split(':')[0].toLowerCase();
+    if (
+      cleanHost === 'picsine.ai.studio' ||
+      cleanHost.endsWith('.run.app') ||
+      cleanHost.endsWith('.ai.studio')
+    ) {
+      return `https://${hostHeader}`;
+    }
+    if (cleanHost === 'localhost' || cleanHost === '127.0.0.1') {
+      return `http://${hostHeader}`;
+    }
+  }
+
+  return envUrl && envUrl.startsWith('http') ? envUrl.replace(/\/$/, '') : 'https://picsine.ai.studio';
+}
+
+function sanitizeCustomerPhone(rawPhone: unknown): string {
+  if (typeof rawPhone !== 'string' && typeof rawPhone !== 'number') {
+    return '9876543210';
+  }
+  const digits = String(rawPhone).replace(/\D/g, '');
+  if (digits.length === 10 && /^[6-9]/.test(digits)) {
+    return digits;
+  }
+  if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits.slice(2))) {
+    return digits.slice(2);
+  }
+  if (digits.length === 11 && digits.startsWith('0') && /^[6-9]/.test(digits.slice(1))) {
+    return digits.slice(1);
+  }
+  return '9876543210';
+}
+
+async function verifyCashfreeOrderWithApi(
+  orderId: string,
+  expectedAmountPaise: number
+): Promise<{
+  verified: boolean;
+  cfPaymentId?: string;
+  verificationProof?: string;
+  reason?: string;
+}> {
+  const cfConfig = getCashfreeServerConfig();
+  if (!cfConfig.configured) {
+    return { verified: false, reason: 'Cashfree gateway keys are not configured on the server.' };
+  }
+
+  const headers = {
+    'x-client-id': cfConfig.appId,
+    'x-client-secret': cfConfig.secretKey,
+    'x-api-version': CASHFREE_API_VERSION,
+    Accept: 'application/json',
+  };
+
+  const [orderRes, paymentsRes] = await Promise.all([
+    fetch(`${cfConfig.apiBaseUrl}/orders/${encodeURIComponent(orderId)}`, { headers }),
+    fetch(`${cfConfig.apiBaseUrl}/orders/${encodeURIComponent(orderId)}/payments`, { headers }),
+  ]);
+
+  if (!orderRes.ok) {
+    return { verified: false, reason: 'Could not retrieve Cashfree order status.' };
+  }
+
+  const orderData = await orderRes.json().catch(() => null);
+  if (!orderData || orderData.order_id !== orderId) {
+    return { verified: false, reason: 'Order ID mismatch from Cashfree gateway.' };
+  }
+
+  const paidOrderPaise = Math.round(Number(orderData.order_amount || 0) * 100);
+  if (
+    String(orderData.order_status).toUpperCase() !== 'PAID' ||
+    String(orderData.order_currency).toUpperCase() !== 'INR' ||
+    paidOrderPaise < expectedAmountPaise
+  ) {
+    return {
+      verified: false,
+      reason: `Payment is currently ${orderData.order_status || 'PENDING'}. Please complete payment first.`,
+    };
+  }
+
+  const paymentsList = paymentsRes.ok ? await paymentsRes.json().catch(() => []) : [];
+  const successPayment = Array.isArray(paymentsList)
+    ? paymentsList.find(
+        (p: any) =>
+          String(p?.payment_status).toUpperCase() === 'SUCCESS' &&
+          String(p?.payment_currency).toUpperCase() === 'INR' &&
+          Math.round(Number(p?.payment_amount || 0) * 100) >= expectedAmountPaise
+      )
+    : null;
+
+  if (!successPayment) {
+    return {
+      verified: false,
+      reason: 'No settled SUCCESS payment found for this Cashfree order yet.',
+    };
+  }
+
+  const cfPaymentId = String(successPayment.cf_payment_id || orderData.cf_order_id || orderId);
+  const methodLabel = String(successPayment.payment_group || 'cashfree');
+  const verificationProof = `cf_verified:${cfConfig.mode}:${methodLabel}:${cfPaymentId}`;
+
+  return {
+    verified: true,
+    cfPaymentId,
+    verificationProof,
+  };
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
-  // Security headers across all responses
+  // Hardened reverse proxy & transport security headers
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     next();
   });
 
-  // Support base64 HD photo & full studio-quality audio payloads up to 80MB
-  app.use(express.json({ limit: '80mb' }));
+  // Support base64 HD photo & studio audio payloads while capturing exact raw body for Cashfree webhook HMAC verification
+  app.use(
+    express.json({
+      limit: '80mb',
+      verify: (req: any, _res, buf) => {
+        if (req.originalUrl && req.originalUrl.startsWith('/api/cashfree/webhook')) {
+          req.rawBody = buf.toString('utf8');
+        }
+      },
+    })
+  );
+
+  const paymentRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 15,
+    keyPrefix: 'pay',
+  });
+  const albumWriteRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 30,
+    keyPrefix: 'album-write',
+  });
+  const adminRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    maxRequests: 25,
+    keyPrefix: 'admin',
+  });
 
   const isSafeImageUrl = (url: unknown): url is string => {
     if (typeof url !== 'string') return false;
@@ -107,7 +333,7 @@ async function startServer() {
       if (!subStatus.hasAccess) {
         return res.status(403).json({
           error:
-            '30-Day Picsine Ultra Plan subscription required to create or edit 3D albums. Demo albums remain free to watch.',
+            'An active Picsine Pro Plan or Ultra Premium Plan is required to create or edit 3D albums. Demo albums remain free to watch.',
           code: 'SUBSCRIPTION_REQUIRED',
           subscription: subStatus,
         });
@@ -119,7 +345,7 @@ async function startServer() {
     }
   };
 
-  // Sync user, subscription status, and fetch strictly their own permanent cloud albums
+  // Sync user, subscription status, and fetch strictly their own 3D albums
   app.get('/api/albums', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
@@ -139,22 +365,24 @@ async function startServer() {
       });
     } catch (error: any) {
       console.error('Error in GET /api/albums:', error);
-      res.status(500).json({ error: error.message || 'Failed to load albums from cloud vault.' });
+      res.status(500).json({ error: error.message || 'Failed to load albums from studio database.' });
     }
   });
 
-  // Public storefront pricing & gateway readiness (non-sensitive config only)
+  // Public storefront pricing & Cashfree gateway readiness (non-sensitive config only)
   app.get('/api/subscription/public-plan', (_req, res) => {
+    const cfConfig = getCashfreeServerConfig();
     res.json({
-      razorpayConfigured: Boolean(
-        process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-      ),
-      merchantName: RAZORPAY_MERCHANT_NAME,
+      cashfreeConfigured: cfConfig.configured,
+      cashfreeMode: cfConfig.mode,
+      merchantName: MERCHANT_DISPLAY_NAME,
       priceInr: getProPlanPriceInr(),
+      ultraPriceInr: getUltraPremiumPlanPriceInr(),
+      plans: getSubscriptionPlans(),
     });
   });
 
-  // Fetch authenticated user's 30-day Pro Plan & Razorpay gateway readiness
+  // Fetch authenticated user's active plan & Cashfree gateway readiness
   app.get('/api/subscription/status', requireAuth, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
@@ -164,14 +392,16 @@ async function startServer() {
 
       await getOrCreateUser(uid, email, name, picture);
       const subscription = await getUserSubscriptionStatus(uid, email);
+      const cfConfig = getCashfreeServerConfig();
 
       res.json({
         subscription,
-        razorpayConfigured: Boolean(
-          process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
-        ),
-        merchantName: RAZORPAY_MERCHANT_NAME,
+        cashfreeConfigured: cfConfig.configured,
+        cashfreeMode: cfConfig.mode,
+        merchantName: MERCHANT_DISPLAY_NAME,
         priceInr: getProPlanPriceInr(),
+        ultraPriceInr: getUltraPremiumPlanPriceInr(),
+        plans: getSubscriptionPlans(),
       });
     } catch (error: any) {
       console.error('Error in GET /api/subscription/status:', error);
@@ -179,167 +409,225 @@ async function startServer() {
     }
   });
 
-  // Create a genuine Razorpay Order for the 30-Day Pro Plan ("Digital vault by chandan sir")
-  app.post('/api/razorpay/create-order', requireAuth, async (req: AuthRequest, res) => {
+  // Create a genuine Cashfree PG Order for either Pro Plan (₹139 / 30 Days) or Ultra Premium Plan (₹589 / 6 Months)
+  app.post('/api/cashfree/create-order', requireAuth, paymentRateLimiter, async (req: AuthRequest, res) => {
     try {
-      const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-      const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-      if (!keyId || !keySecret) {
+      const cfConfig = getCashfreeServerConfig();
+      if (!cfConfig.configured) {
         return res.status(503).json({
           error:
-            'Razorpay gateway keys are not configured yet. Please add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Settings -> Secrets.',
-          code: 'RAZORPAY_NOT_CONFIGURED',
+            'Cashfree gateway keys are not configured yet. Please add CASHFREE_APP_ID and CASHFREE_SECRET_KEY in Settings -> Secrets.',
+          code: 'CASHFREE_NOT_CONFIGURED',
+        });
+      }
+
+      const requestedPlanId = req.body?.planId ?? 'pro_30_days';
+      const selectedPlan = getSubscriptionPlanById(requestedPlanId);
+      if (!selectedPlan) {
+        return res.status(400).json({
+          error: 'Invalid subscription plan selected. Please choose Pro Plan or Ultra Premium Plan.',
         });
       }
 
       const uid = req.user!.uid;
       const email = req.user!.email || 'member@picsine.app';
-      const name = req.user!.name || email.split('@')[0];
+      const rawName = (req.user!.name || email.split('@')[0] || 'Picsine Creator').replace(/[^\w\s.-]/g, '').trim();
+      const name = (rawName || 'Picsine Creator').slice(0, 60);
       const picture = req.user!.picture || '';
       await getOrCreateUser(uid, email, name, picture);
 
-      const priceInr = getProPlanPriceInr();
+      // Strictly derive amount and validity from the server-side plan catalog
+      const priceInr = selectedPlan.priceInr;
       const amountPaise = priceInr * 100;
-      const receipt = `pcs_${Date.now().toString(36)}_${uid.slice(0, 6)}`;
+      const orderId = `pcs_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+      const customerId = uid.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 48) || `user_${Date.now()}`;
+      const customerPhone = sanitizeCustomerPhone(req.body?.customerPhone);
+      const trustedOrigin = getTrustedAppOrigin(req);
 
-      const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+      const cfRes = await fetch(`${cfConfig.apiBaseUrl}/orders`, {
         method: 'POST',
         headers: {
-          Authorization: `Basic ${authHeader}`,
+          'x-client-id': cfConfig.appId,
+          'x-client-secret': cfConfig.secretKey,
+          'x-api-version': CASHFREE_API_VERSION,
           'Content-Type': 'application/json',
+          Accept: 'application/json',
         },
         body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt,
-          notes: {
-            plan: 'pro_30_days',
-            userUid: uid,
-            userEmail: email,
-            merchantDisplayName: RAZORPAY_MERCHANT_NAME,
+          order_id: orderId,
+          order_amount: priceInr,
+          order_currency: 'INR',
+          customer_details: {
+            customer_id: customerId,
+            customer_name: name,
+            customer_email: email,
+            customer_phone: customerPhone,
+          },
+          order_meta: {
+            return_url: `${trustedOrigin}/?cf_order_id={order_id}`,
+          },
+          order_note: `Picsine ${selectedPlan.name} (${selectedPlan.validityLabel}) - ${MERCHANT_DISPLAY_NAME}`,
+          order_tags: {
+            plan: selectedPlan.id,
+            userUid: uid.slice(0, 48),
+            merchant: MERCHANT_DISPLAY_NAME,
           },
         }),
       });
 
-      const rzpData = await rzpRes.json().catch(() => ({}));
-      if (!rzpRes.ok || !rzpData?.id) {
-        console.error('Razorpay order creation failed:', rzpData);
+      const cfData = await cfRes.json().catch(() => ({}));
+      if (!cfRes.ok || !cfData?.payment_session_id || !cfData?.order_id) {
+        console.error('Cashfree order creation failed:', cfData?.message || cfRes.status);
         return res.status(502).json({
           error:
-            rzpData?.error?.description ||
-            'Could not initiate Razorpay order. Please check your Razorpay Key ID & Secret.',
+            cfData?.message ||
+            'Could not initiate Cashfree order. Please check your Cashfree App ID & Secret Key.',
         });
       }
 
-      await createRazorpayOrderRecord({
+      await createCashfreeOrderRecord({
         userUid: uid,
         userEmail: email,
+        planName: selectedPlan.id,
         amountPaise,
         currency: 'INR',
-        razorpayOrderId: rzpData.id,
+        orderId: String(cfData.order_id),
       });
 
       res.json({
-        orderId: rzpData.id,
+        orderId: cfData.order_id,
+        paymentSessionId: cfData.payment_session_id,
+        cashfreeMode: cfConfig.mode,
+        planId: selectedPlan.id,
+        planName: selectedPlan.name,
+        durationDays: selectedPlan.durationDays,
         amountPaise,
         currency: 'INR',
         priceInr,
-        keyId,
-        merchantName: RAZORPAY_MERCHANT_NAME,
-        userEmail: email,
-        userName: name,
+        merchantName: MERCHANT_DISPLAY_NAME,
       });
     } catch (error: any) {
-      console.error('Error in POST /api/razorpay/create-order:', error);
-      res.status(500).json({ error: error.message || 'Failed to create Razorpay order.' });
+      console.error('Error in POST /api/cashfree/create-order:', error);
+      res.status(500).json({ error: 'Failed to create Cashfree payment order.' });
     }
   });
 
-  // Cryptographically verify Razorpay payment signature (HMAC-SHA256) + order ownership + activate 30 days
-  app.post('/api/razorpay/verify-payment', requireAuth, async (req: AuthRequest, res) => {
+  // Server-to-Server Cashfree Payment Verification (Ownership + Live API Paid Check + Amount Check)
+  app.post('/api/cashfree/verify-payment', requireAuth, paymentRateLimiter, async (req: AuthRequest, res) => {
     try {
-      const keyId = (process.env.RAZORPAY_KEY_ID || '').trim();
-      const keySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
-      if (!keyId || !keySecret) {
+      const cfConfig = getCashfreeServerConfig();
+      if (!cfConfig.configured) {
         return res.status(503).json({
-          error: 'Razorpay secret key is not configured on the server.',
+          error: 'Cashfree secret key is not configured on the server.',
         });
       }
 
-      const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body || {};
-      if (
-        typeof razorpay_order_id !== 'string' ||
-        typeof razorpay_payment_id !== 'string' ||
-        typeof razorpay_signature !== 'string' ||
-        !razorpay_order_id.trim() ||
-        !razorpay_payment_id.trim() ||
-        !razorpay_signature.trim()
-      ) {
-        return res.status(400).json({ error: 'Invalid Razorpay payment verification payload.' });
+      const rawOrderId = req.body?.orderId ?? req.body?.order_id;
+      if (typeof rawOrderId !== 'string' || !ORDER_ID_REGEX.test(rawOrderId.trim())) {
+        return res.status(400).json({ error: 'Invalid Cashfree order ID format.' });
       }
+      const orderId = rawOrderId.trim();
 
       const uid = req.user!.uid;
       const email = req.user!.email || 'member@picsine.app';
-      const existingOrder = await getSubscriptionOrderByOrderId(razorpay_order_id.trim());
+      const existingOrder = await getSubscriptionOrderByOrderId(orderId);
       if (!existingOrder || existingOrder.userUid !== uid) {
         return res.status(403).json({
           error: 'Order verification failed: order does not belong to this signed-in account.',
         });
       }
 
-      // Constant-time HMAC-SHA256 signature verification
-      const expectedSig = crypto
-        .createHmac('sha256', keySecret)
-        .update(`${razorpay_order_id.trim()}|${razorpay_payment_id.trim()}`)
-        .digest('hex');
-
-      const sigBuf = Buffer.from(razorpay_signature.trim(), 'hex');
-      const expectedBuf = Buffer.from(expectedSig, 'hex');
-      if (
-        sigBuf.length === 0 ||
-        sigBuf.length !== expectedBuf.length ||
-        !crypto.timingSafeEqual(sigBuf, expectedBuf)
-      ) {
-        return res.status(400).json({ error: 'Payment signature mismatch. Access not granted.' });
+      if (existingOrder.status === 'active') {
+        const subscription = await getUserSubscriptionStatus(uid, email);
+        return res.json({ verified: true, subscription });
       }
 
-      // Cross-verify live payment status with Razorpay API when possible
-      try {
-        const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-        const payRes = await fetch(
-          `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id.trim())}`,
-          {
-            headers: { Authorization: `Basic ${authHeader}` },
-          }
-        );
-        if (payRes.ok) {
-          const payData = await payRes.json();
-          if (
-            payData.order_id !== razorpay_order_id.trim() ||
-            Number(payData.amount) !== existingOrder.amountPaise ||
-            (payData.status !== 'captured' && payData.status !== 'authorized')
-          ) {
-            return res.status(400).json({
-              error: 'Razorpay payment status or amount verification did not pass.',
-            });
-          }
-        }
-      } catch {
-        // Signature already cryptographically verified with server secret
+      const verification = await verifyCashfreeOrderWithApi(orderId, existingOrder.amountPaise);
+      if (!verification.verified || !verification.cfPaymentId || !verification.verificationProof) {
+        return res.status(400).json({
+          error: verification.reason || 'Cashfree payment verification did not succeed.',
+        });
       }
 
-      await activateRazorpaySubscription({
-        razorpayOrderId: razorpay_order_id.trim(),
-        razorpayPaymentId: razorpay_payment_id.trim(),
-        razorpaySignature: razorpay_signature.trim(),
+      await activateCashfreeSubscription({
+        orderId,
+        cfPaymentId: verification.cfPaymentId,
+        verificationProof: verification.verificationProof,
       });
 
       const subscription = await getUserSubscriptionStatus(uid, email);
       res.json({ verified: true, subscription });
     } catch (error: any) {
-      console.error('Error in POST /api/razorpay/verify-payment:', error);
-      res.status(500).json({ error: error.message || 'Payment verification failed.' });
+      console.error('Error in POST /api/cashfree/verify-payment:', error);
+      res.status(500).json({ error: 'Payment verification failed.' });
+    }
+  });
+
+  // Cryptographically Signed Cashfree Webhook Endpoint (Constant-Time HMAC-SHA256 + Anti-Replay Timestamp)
+  app.post('/api/cashfree/webhook', paymentRateLimiter, async (req: express.Request & { rawBody?: string }, res) => {
+    try {
+      const cfConfig = getCashfreeServerConfig();
+      if (!cfConfig.configured) {
+        return res.status(503).json({ error: 'Payment gateway not configured.' });
+      }
+
+      const signature = req.headers['x-webhook-signature'];
+      const timestamp = req.headers['x-webhook-timestamp'];
+      const rawBody = req.rawBody;
+
+      if (
+        typeof signature !== 'string' ||
+        typeof timestamp !== 'string' ||
+        !rawBody ||
+        !signature.trim() ||
+        !timestamp.trim()
+      ) {
+        return res.status(400).json({ error: 'Missing webhook signature headers or body.' });
+      }
+
+      // Reject timestamps older/skewed beyond 10 minutes
+      const tsNum = Number(timestamp.trim());
+      if (!Number.isFinite(tsNum)) {
+        return res.status(400).json({ error: 'Invalid webhook timestamp.' });
+      }
+      const tsMs = tsNum > 1e12 ? tsNum : tsNum * 1000;
+      if (Math.abs(Date.now() - tsMs) > 10 * 60 * 1000) {
+        return res.status(401).json({ error: 'Webhook timestamp expired.' });
+      }
+
+      const expectedSig = crypto
+        .createHmac('sha256', cfConfig.secretKey)
+        .update(`${timestamp.trim()}${rawBody}`)
+        .digest('base64');
+
+      const sigBuf = Buffer.from(signature.trim(), 'utf8');
+      const expectedBuf = Buffer.from(expectedSig, 'utf8');
+      if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+        return res.status(401).json({ error: 'Invalid webhook signature.' });
+      }
+
+      const orderId = req.body?.data?.order?.order_id;
+      if (typeof orderId !== 'string' || !ORDER_ID_REGEX.test(orderId.trim())) {
+        return res.status(200).json({ received: true });
+      }
+
+      const cleanOrderId = orderId.trim();
+      const existingOrder = await getSubscriptionOrderByOrderId(cleanOrderId);
+      if (existingOrder && existingOrder.status !== 'active') {
+        const verification = await verifyCashfreeOrderWithApi(cleanOrderId, existingOrder.amountPaise);
+        if (verification.verified && verification.cfPaymentId && verification.verificationProof) {
+          await activateCashfreeSubscription({
+            orderId: cleanOrderId,
+            cfPaymentId: verification.cfPaymentId,
+            verificationProof: verification.verificationProof,
+          });
+        }
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (error) {
+      console.error('Error in POST /api/cashfree/webhook:', error);
+      return res.status(500).json({ error: 'Webhook processing error.' });
     }
   });
 
@@ -358,7 +646,7 @@ async function startServer() {
   });
 
   // Create a new 3D photo album — STRICTLY protected by Firebase Auth + Active 30-Day Pro Plan (or Master Owner)
-  app.post('/api/albums', requireAuth, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.post('/api/albums', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email || 'member@picsine.app';
@@ -409,7 +697,7 @@ async function startServer() {
   });
 
   // Update / Edit an existing 3D photo album — STRICTLY protected by Auth + Pro/Owner + Album Ownership
-  app.put('/api/albums/:id', requireAuth, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.put('/api/albums/:id', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
     try {
       const albumId = Number(req.params.id);
       const uid = req.user!.uid;
@@ -460,7 +748,7 @@ async function startServer() {
   });
 
   // Append photos to an existing album — STRICTLY protected by Auth + Pro/Owner + Ownership
-  app.post('/api/albums/:id/pages', requireAuth, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.post('/api/albums/:id/pages', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
     try {
       const uid = req.user!.uid;
       const albumId = Number(req.params.id);
@@ -495,7 +783,7 @@ async function startServer() {
     return false;
   };
 
-  app.get('/api/admin/overview', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/admin/overview', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
     try {
       if (!verifyMasterAdmin(req, res)) return;
       const overview = await getAdminSystemOverview();
@@ -506,11 +794,15 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/admin/users/:uid', requireAuth, async (req: AuthRequest, res) => {
+  app.delete('/api/admin/users/:uid', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
     try {
       if (!verifyMasterAdmin(req, res)) return;
+      const targetUid = String(req.params.uid || '').trim();
+      if (!UID_REGEX.test(targetUid)) {
+        return res.status(400).json({ error: 'Invalid user ID.' });
+      }
 
-      const result = await deleteUserByAdmin(req.params.uid);
+      const result = await deleteUserByAdmin(targetUid);
       const updatedOverview = await getAdminSystemOverview();
       res.json({
         deleted: result.deletedUid,

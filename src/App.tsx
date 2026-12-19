@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   onAuthStateChanged,
@@ -66,159 +66,49 @@ import {
 import {
   ProSubscriptionModal,
   SubscriptionStatusDTO,
+  SubscriptionPlanDTO,
 } from './components/ProSubscriptionModal.tsx';
+import {
+  SHOWCASE_DEMO_ALBUMS,
+  SHOWCASE_ALBUM_CATEGORIES,
+  type ShowcaseCategoryFilter,
+} from './data/showcaseAlbums.ts';
+import {
+  DiwaliChakriCanvas,
+  ChakriButton,
+  type ChakriBurstEvent,
+} from './components/DiwaliChakriStage.tsx';
+import {
+  LegalComplianceModal,
+  type LegalDocTab,
+} from './components/LegalComplianceModal.tsx';
 
-const DEFAULT_OFFLINE_ALBUMS: AlbumRecord[] = [
-  {
-    id: 100,
-    slug: 'eternal-gaze-couple-story',
-    userUid: 'picsine-vault',
-    title: 'Eternal Gaze · Couple Story',
-    subtitle: 'Rohan & Ananya · Boyfriend & Girlfriend Eye-Contact Chronicle',
-    eventDate: '2026-12-14',
-    coverImageUrl: '/src/assets/images/couple_eye_golden_hour_1797393107465.jpg',
-    musicTrack: 'romantic_piano',
-    musicCustomDataUrl: null,
-    themeStyle: 'royal-gold',
-    isPublic: true,
-    viewCount: 218,
-    pages: [
-      {
-        pageIndex: 1,
-        imageUrl: '/src/assets/images/couple_eye_golden_hour_1797393107465.jpg',
-        caption: 'Golden sunset light and the quiet magic when our eyes first meet on the terrace.',
-        dateNote: 'Page 1 · Sunset Gaze',
-      },
-      {
-        pageIndex: 2,
-        imageUrl: '/src/assets/images/couple_eye_candlelight_cafe_1797393106932.jpg',
-        caption: 'Holding hands across a warm candlelit cafe table while the whole room fades away.',
-        dateNote: 'Page 2 · Coffee & Candlelight',
-      },
-      {
-        pageIndex: 3,
-        imageUrl: '/src/assets/images/couple_eye_rain_umbrella_1797393107109.jpg',
-        caption: 'Sharing one clear umbrella in soft evening rain, smiling without saying a word.',
-        dateNote: 'Page 3 · Rainy Walk',
-      },
-      {
-        pageIndex: 4,
-        imageUrl: '/src/assets/images/couple_eye_seaside_breeze_1797393108487.jpg',
-        caption: 'Ocean breeze at twilight, pausing barefoot by the tide locked in a loving gaze.',
-        dateNote: 'Page 4 · Seaside Dusk',
-      },
-      {
-        pageIndex: 5,
-        imageUrl: '/src/assets/images/couple_eye_garden_swing_1797393109412.jpg',
-        caption: 'Quiet laughter beneath warm garden fairy lights where every glance tells a story.',
-        dateNote: 'Page 5 · Garden Lights',
-      },
-      {
-        pageIndex: 6,
-        imageUrl: '/src/assets/images/couple_eye_dancing_lights_1797393110919.jpg',
-        caption: 'Slow dancing under glowing courtyard lanterns with our eyes fixed only on each other.',
-        dateNote: 'Page 6 · Midnight Dance',
-      },
-      {
-        pageIndex: 7,
-        imageUrl: '/src/assets/images/album_wedding_couple_1796710967404.jpg',
-        caption: 'Stepping together through ten thousand warm lights toward every tomorrow.',
-        dateNote: 'Page 7 · Forever Walk',
-      },
-      {
-        pageIndex: 8,
-        imageUrl: '/src/assets/images/album_celebration_dinner_1796710968972.jpg',
-        caption: 'An intimate evening toast celebrating two hearts that found home in each other.',
-        dateNote: 'Page 8 · Endless Toast',
-      },
-    ],
-  },
-  {
-    id: 101,
-    slug: 'royal-udaipur-palace',
-    userUid: 'picsine-vault',
-    title: 'The Royal Palace Wedding',
-    subtitle: 'Aarav & Meera · Jaipur Heritage Chronicle',
-    eventDate: '2026-11-24',
-    coverImageUrl: '/src/assets/images/album_wedding_palace_1796710964752.jpg',
-    musicTrack: 'none',
-    musicCustomDataUrl: null,
-    themeStyle: 'royal-gold',
-    isPublic: true,
-    viewCount: 142,
-    pages: [
-      {
-        pageIndex: 1,
-        imageUrl: '/src/assets/images/album_wedding_palace_1796710964752.jpg',
-        caption: 'Golden hour arrival through the carved sandstone courtyards of Rambagh Palace.',
-        dateNote: 'Chapter I · The Royal Welcome',
-      },
-      {
-        pageIndex: 2,
-        imageUrl: '/src/assets/images/album_wedding_rings_1796710968213.jpg',
-        caption: 'Hand-forged twenty-two karat heirloom bands resting on raw cotton parchment.',
-        dateNote: 'Chapter II · Sacred Vows',
-      },
-      {
-        pageIndex: 3,
-        imageUrl: '/src/assets/images/album_wedding_couple_1796710967404.jpg',
-        caption: 'First walk beneath a canopy of ten thousand warm fairy lights and white roses.',
-        dateNote: 'Chapter III · Twilight Promenade',
-      },
-      {
-        pageIndex: 4,
-        imageUrl: '/src/assets/images/album_celebration_dinner_1796710968972.jpg',
-        caption: 'Candlelit banquet under ancient olive trees with family and lifelong friends.',
-        dateNote: 'Chapter IV · The Grand Reception',
-      },
-    ],
-  },
-  {
-    id: 102,
-    slug: 'twilight-garden-soiree',
-    userUid: 'picsine-vault',
-    title: 'Twilight Garden Soirée',
-    subtitle: 'Kabir & Tara · Tuscan Olive Grove',
-    eventDate: '2026-10-14',
-    coverImageUrl: '/src/assets/images/album_wedding_couple_1796710967404.jpg',
-    musicTrack: 'none',
-    musicCustomDataUrl: null,
-    themeStyle: 'obsidian-luxe',
-    isPublic: true,
-    viewCount: 89,
-    pages: [
-      {
-        pageIndex: 1,
-        imageUrl: '/src/assets/images/album_wedding_couple_1796710967404.jpg',
-        caption: 'Evening vows exchanged under cascading floral arches at dusk.',
-        dateNote: 'Plate 01 · The Archway',
-      },
-      {
-        pageIndex: 2,
-        imageUrl: '/src/assets/images/album_celebration_dinner_1796710968972.jpg',
-        caption: 'Toasts and crystal glassware reflecting warm taper candles across the long table.',
-        dateNote: 'Plate 02 · Evening Toast',
-      },
-      {
-        pageIndex: 3,
-        imageUrl: '/src/assets/images/album_wedding_rings_1796710968213.jpg',
-        caption: 'Timeless tokens of devotion etched in brushed gold.',
-        dateNote: 'Plate 03 · Eternal Promise',
-      },
-    ],
-  },
-];
+const DEFAULT_OFFLINE_ALBUMS: AlbumRecord[] = SHOWCASE_DEMO_ALBUMS;
+
+function detectInitialPolicyDoc(): LegalDocTab | null {
+  if (typeof window === 'undefined') return null;
+  const q = new URLSearchParams(window.location.search).get('policy')?.toLowerCase() || '';
+  const combined = `${q} ${window.location.pathname.toLowerCase()} ${window.location.hash.toLowerCase()}`;
+  if (combined.includes('privacy')) return 'privacy';
+  if (combined.includes('term')) return 'terms';
+  if (combined.includes('refund') || combined.includes('cancel')) return 'refund';
+  if (combined.includes('deliver') || combined.includes('ship')) return 'delivery';
+  if (combined.includes('contact')) return 'contact';
+  return null;
+}
 
 export default function App() {
   const initialSharedSlug =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('album')
       : null;
+  const initialPolicyDoc = detectInitialPolicyDoc();
 
-  // 1. Sequence Stage: If opening a scanned QR link (?album=<slug>), skip login & splash directly to viewing the shared album!
+  // 1. Sequence Stage: Skip splash when opening a shared QR link (?album=...) or direct policy link
   const [stage, setStage] = useState<'splash' | 'login' | 'dashboard'>(() =>
-    initialSharedSlug ? 'dashboard' : 'splash'
+    initialSharedSlug || initialPolicyDoc ? 'dashboard' : 'splash'
   );
+  const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocTab | null>(initialPolicyDoc);
   const [loadingSharedQRAlbum, setLoadingSharedQRAlbum] = useState<boolean>(
     Boolean(initialSharedSlug)
   );
@@ -242,18 +132,36 @@ export default function App() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingAlbum, setEditingAlbum] = useState<AlbumRecord | null>(null);
 
-  // Redesigned My Albums & QR Scanner Studio States
+  // Redesigned My Albums, Showcase Categories, Diwali Chakri & QR Scanner Studio States
   const [albumLayoutMode, setAlbumLayoutMode] = useState<'showcase' | 'bento'>('showcase');
+  const [showcaseCategory, setShowcaseCategory] = useState<ShowcaseCategoryFilter>('all');
+  const [chakriBurst, setChakriBurst] = useState<ChakriBurstEvent | null>(null);
+  const [isChakriSpinning, setIsChakriSpinning] = useState(false);
+  const chakriSeqRef = useRef(0);
   const [qrHubMode, setQrHubMode] = useState<'pass' | 'scan'>('pass');
   const [qrHubStyle, setQrHubStyle] = useState<QRScannerStyleId>('royal-gold');
   const [selectedQrAlbumSlug, setSelectedQrAlbumSlug] = useState<string | null>(null);
   const [qrHubCopied, setQrHubCopied] = useState(false);
 
+  const launchChakri = (coords: { x: number; y: number }) => {
+    if (isChakriSpinning) return;
+    chakriSeqRef.current += 1;
+    setIsChakriSpinning(true);
+    setChakriBurst({
+      id: chakriSeqRef.current,
+      x: coords.x,
+      y: coords.y,
+    });
+  };
+
   // Owner Admin Console & 30-Day Pro Subscription Gating State (server-verified only)
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [subscription, setSubscription] = useState<SubscriptionStatusDTO | null>(null);
-  const [razorpayConfigured, setRazorpayConfigured] = useState(false);
-  const [proPlanPriceInr, setProPlanPriceInr] = useState<number>(199);
+  const [cashfreeConfigured, setCashfreeConfigured] = useState(false);
+  const [cashfreeMode, setCashfreeMode] = useState<'sandbox' | 'production'>('production');
+  const [proPlanPriceInr, setProPlanPriceInr] = useState<number>(139);
+  const [ultraPlanPriceInr, setUltraPlanPriceInr] = useState<number>(589);
+  const [availablePlans, setAvailablePlans] = useState<SubscriptionPlanDTO[]>([]);
   const [showProModal, setShowProModal] = useState(false);
   const [pendingEditAfterUpgrade, setPendingEditAfterUpgrade] = useState<AlbumRecord | null>(null);
 
@@ -304,11 +212,11 @@ export default function App() {
     });
   }, [user, showCreateModal]);
 
-  // Step 1: PicsineIntroSplash controls the exact choreographed logo sequence
-  // (draw -> heart snap -> left/right tilt -> 2 heartbeats -> smooth golden screen brighten -> reveal interface)
+  // Step 1: Open directly into the 5-album Interactive Showcase after Splash
+  // so Meta Ads / Instagram Reels visitors can explore immediately without hitting a forced login wall!
   const handleSplashComplete = React.useCallback(() => {
-    setStage((prev) => (prev === 'splash' ? (user ? 'dashboard' : 'login') : prev));
-  }, [user]);
+    setStage((prev) => (prev === 'splash' ? 'dashboard' : prev));
+  }, []);
 
   // Step 2: Listen for Firebase Google Sign-In state
   useEffect(() => {
@@ -340,9 +248,18 @@ export default function App() {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!data) return;
-        setRazorpayConfigured(Boolean(data.razorpayConfigured));
+        setCashfreeConfigured(Boolean(data.cashfreeConfigured));
+        if (data.cashfreeMode === 'sandbox' || data.cashfreeMode === 'production') {
+          setCashfreeMode(data.cashfreeMode);
+        }
         if (typeof data.priceInr === 'number' && data.priceInr > 0) {
           setProPlanPriceInr(data.priceInr);
+        }
+        if (typeof data.ultraPriceInr === 'number' && data.ultraPriceInr > 0) {
+          setUltraPlanPriceInr(data.ultraPriceInr);
+        }
+        if (Array.isArray(data.plans)) {
+          setAvailablePlans(data.plans);
         }
       })
       .catch(() => {});
@@ -385,9 +302,18 @@ export default function App() {
           if (subData.subscription) {
             setSubscription(subData.subscription);
           }
-          setRazorpayConfigured(Boolean(subData.razorpayConfigured));
+          setCashfreeConfigured(Boolean(subData.cashfreeConfigured));
+          if (subData.cashfreeMode === 'sandbox' || subData.cashfreeMode === 'production') {
+            setCashfreeMode(subData.cashfreeMode);
+          }
           if (typeof subData.priceInr === 'number' && subData.priceInr > 0) {
             setProPlanPriceInr(subData.priceInr);
+          }
+          if (typeof subData.ultraPriceInr === 'number' && subData.ultraPriceInr > 0) {
+            setUltraPlanPriceInr(subData.ultraPriceInr);
+          }
+          if (Array.isArray(subData.plans)) {
+            setAvailablePlans(subData.plans);
           }
         }
 
@@ -414,6 +340,45 @@ export default function App() {
     }
     loadAlbums();
   }, [user, idToken]);
+
+  // Auto-verify Cashfree return_url redirect (?cf_order_id=...) if user was redirected back from a bank/UPI app
+  useEffect(() => {
+    if (typeof window === 'undefined' || !idToken) return;
+    const params = new URLSearchParams(window.location.search);
+    const cfOrderId = params.get('cf_order_id');
+    if (!cfOrderId || !/^[A-Za-z0-9_-]{6,64}$/.test(cfOrderId.trim())) return;
+
+    let cancelled = false;
+    fetch('/api/cashfree/verify-payment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({ orderId: cfOrderId.trim() }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.verified && data?.subscription) {
+          setSubscription(data.subscription);
+          setShowProModal(false);
+          setShowCreateModal(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (typeof window !== 'undefined') {
+          const nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.delete('cf_order_id');
+          window.history.replaceState({}, '', nextUrl.pathname + nextUrl.search + nextUrl.hash);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [idToken]);
 
   // Support opening shared QR / WhatsApp links directly (?album=<slug>) for ANY visitor without login
   useEffect(() => {
@@ -505,11 +470,17 @@ export default function App() {
     setLoadingSharedQRAlbum(false);
   };
 
-  const filteredAlbums = albums.filter(
-    (a) =>
+  const filteredAlbums = albums.filter((a) => {
+    const matchesSearch =
       a.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      a.subtitle.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+      a.subtitle.toLowerCase().includes(searchQuery.toLowerCase());
+    if (!matchesSearch) return false;
+    if (showingDemoAlbums && showcaseCategory !== 'all') {
+      const cats = SHOWCASE_ALBUM_CATEGORIES[a.slug] || ['all'];
+      return cats.includes(showcaseCategory);
+    }
+    return true;
+  });
 
   const selectedQrAlbum =
     albums.find((a) => a.slug === selectedQrAlbumSlug) ||
@@ -521,6 +492,10 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] dark:bg-[#0A0A0C] text-[#141413] dark:text-[#F5F2EB] transition-colors pb-24">
       <OfflineIndicator />
+      <DiwaliChakriCanvas
+        burstEvent={chakriBurst}
+        onActiveChange={setIsChakriSpinning}
+      />
 
       {/* =====================================================================
           SCREEN 1: CHOREOGRAPHED GOLD ENVELOPE-HEART INTRO SPLASH SCREEN
@@ -586,7 +561,7 @@ export default function App() {
                 </div>
 
                 <p className="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                  Upload your photos and soundtrack to generate an interactive 3D flipbook album with instant QR code &amp; WhatsApp sharing, backed by our permanent zero-delete cloud database and offline vault.
+                  Upload your personal photos and optional event greeting audio to design an interactive 3D flipbook album with instant QR Pass &amp; WhatsApp sharing, backed by encrypted cloud database hosting and offline viewing.
                 </p>
 
                 <button
@@ -612,7 +587,7 @@ export default function App() {
                   className="btn-luxury-interactive mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-6 py-3 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-[#D4AF37]/60 cursor-pointer"
                 >
                   <BookOpen className="w-4 h-4 text-[#D4AF37]" />
-                  <span>Explore 3D Album Dashboard &amp; Offline Vault</span>
+                  <span>Explore 3D Photo Album Studio</span>
                 </button>
 
                 {authError && (
@@ -622,7 +597,7 @@ export default function App() {
                 )}
 
                 <div className="mt-8 pt-6 border-t border-neutral-200 dark:border-neutral-800 flex flex-wrap items-center gap-4 text-xs text-neutral-500">
-                  <span>Permanent Cloud SQL Vault</span>
+                  <span>Encrypted Private Hosting</span>
                   <span>·</span>
                   <span>1.50s 3D Book Flip + Hand Swipe</span>
                   <span>·</span>
@@ -734,7 +709,7 @@ export default function App() {
                   className="btn-luxury-gold flex items-center gap-2 rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {hasProCreateAccess ? <Plus className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
-                  <span>{hasProCreateAccess ? 'Create 3D Album' : 'Picsine Ultra · Create'}</span>
+                  <span>{hasProCreateAccess ? 'Create 3D Album' : 'Plans · Create'}</span>
                 </button>
               </div>
             </header>
@@ -749,13 +724,13 @@ export default function App() {
                   <span>
                     {user
                       ? showingDemoAlbums
-                        ? 'Welcome! Showing Demo Albums (Create your first album to build your private vault)'
-                        : `Private Cloud Vault Active (${user.email}) · ${albums.length} Personal Albums`
+                        ? 'Welcome! Showing Demo Albums (Create your first album to build your private studio collection)'
+                        : `Private Studio Account Active (${user.email}) · ${albums.length} Personal Albums`
                       : 'Guest Preview Mode · Showing Demo Albums (Sign in with Google to view or create your private albums)'}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   {isMasterAdmin ? (
                     <button
                       onClick={() => setShowAdminModal(true)}
@@ -770,7 +745,12 @@ export default function App() {
                       className="flex items-center gap-1.5 rounded-lg border border-emerald-500/45 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Crown className="w-3.5 h-3.5 text-emerald-500" />
-                      <span>Picsine Ultra · {subscription.daysRemaining || 30}d Left</span>
+                      <span>
+                        {subscription.planType === 'ultra_premium_180_days'
+                          ? 'Ultra Premium'
+                          : 'Pro Plan'}{' '}
+                        · {subscription.daysRemaining || 30}d Left
+                      </span>
                     </button>
                   ) : (
                     <button
@@ -778,7 +758,9 @@ export default function App() {
                       className="flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/70 bg-[#D4AF37]/15 px-3 py-1.5 text-xs font-semibold text-[#996515] dark:text-[#F3E5AB] hover:bg-[#D4AF37]/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Crown className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <span>Picsine Ultra Plan (₹{subscription?.priceInr || proPlanPriceInr}/30d)</span>
+                      <span>
+                        Pro ₹{subscription?.priceInr || proPlanPriceInr} · Ultra ₹{subscription?.ultraPriceInr || ultraPlanPriceInr}
+                      </span>
                     </button>
                   )}
 
@@ -803,15 +785,18 @@ export default function App() {
 
                   {user ? (
                     <div className="flex items-center gap-2 pl-2 border-l border-neutral-200 dark:border-neutral-800">
-                      <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300 truncate max-w-[160px]">
+                      <span className="text-xs font-medium text-neutral-600 dark:text-neutral-300 truncate max-w-[150px]">
                         {user.email}
                       </span>
                       <button
+                        type="button"
                         onClick={handleSignOut}
-                        className="rounded-lg p-1.5 text-neutral-500 hover:text-neutral-900 dark:hover:text-white transition-colors cursor-pointer"
-                        title="Sign Out"
+                        className="flex items-center gap-1.5 rounded-lg border border-neutral-300/90 dark:border-neutral-700/80 bg-neutral-100/80 dark:bg-neutral-900/85 px-3 py-1.5 text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-200/75 dark:hover:bg-neutral-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        title="Logout"
+                        aria-label="Logout"
                       >
-                        <LogOut className="w-3.5 h-3.5" />
+                        <LogOut className="w-3.5 h-3.5 opacity-80" />
+                        <span>Logout</span>
                       </button>
                     </div>
                   ) : (
@@ -870,10 +855,10 @@ export default function App() {
                           className="mt-2 font-editorial text-3xl sm:text-5xl font-semibold text-neutral-900 dark:text-white leading-tight"
                           style={{ textWrap: 'balance' }}
                         >
-                          Turn Photos &amp; Music into an Interactive 3D Book with Instant QR Sharing
+                          Turn Personal Photos &amp; Greetings into an Interactive 3D Book with Instant QR Pass
                         </h1>
                         <p className="mt-3 text-sm sm:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-2xl">
-                          Upload your event photography and soundtrack in seconds. Every album unlocks once the phone is rotated to landscape, supports hand-swipe and 1.50-second 3D book page turns, plays your chosen song, and showcases the animated black-background Picsine golden seal on the final page.
+                          Design personalized wedding, couple, and celebration 3D photo books with your own photos and optional personal event audio in seconds. Every album unlocks once the phone is rotated to landscape, supports smooth hand-swipe turns, and finishes with the animated golden Picsine seal.
                         </p>
                       </div>
 
@@ -883,44 +868,47 @@ export default function App() {
                           className="btn-luxury-gold flex items-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0C] hover:bg-[#e3be42] cursor-pointer whitespace-nowrap shrink-0"
                         >
                           {hasProCreateAccess ? <Plus className="w-4 h-4" /> : <Crown className="w-4 h-4" />}
-                          <span>{hasProCreateAccess ? 'Upload Photos & Music' : 'Unlock Picsine Ultra Plan'}</span>
+                          <span>{hasProCreateAccess ? 'Upload Photos & Music' : 'Create Your 3D Album'}</span>
                         </button>
 
                         <button
                           onClick={() =>
-                            setActiveBookAlbum(albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
+                            setActiveBookAlbum(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
                           }
                           className="btn-luxury-interactive flex items-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 px-5 py-3 text-xs sm:text-sm font-medium text-neutral-900 dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-[#D4AF37]/70 cursor-pointer whitespace-nowrap shrink-0"
                         >
                           <BookOpen className="w-4 h-4 text-[#D4AF37]" />
-                          <span>Launch 3D Book Demo</span>
+                          <span>Explore 5 Free 3D Demos</span>
                         </button>
                       </div>
                     </div>
 
                     <div
                       onClick={() =>
-                        setActiveBookAlbum(albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
+                        setActiveBookAlbum(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
                       }
-                      className="lg:col-span-5 relative min-h-[260px] rounded-2xl overflow-hidden border border-[#D4AF37]/40 group cursor-pointer"
+                      className="lg:col-span-5 relative min-h-[280px] rounded-2xl overflow-hidden border border-[#D4AF37]/45 group cursor-pointer shadow-[0_18px_45px_rgba(212,175,55,0.14)]"
                     >
                       <img
-                        src={(albums[0] || DEFAULT_OFFLINE_ALBUMS[0]).coverImageUrl}
+                        src={(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0]).coverImageUrl}
                         alt="Featured 3D Album"
                         referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-700"
                       />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/30 to-transparent" />
+                      <div className="absolute top-3.5 right-3.5 z-10">
+                        <ChakriButton compact visible={!isChakriSpinning} onLaunch={launchChakri} />
+                      </div>
                       <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-4">
                         <div>
                           <span className="text-[11px] font-mono text-[#F3E5AB]">
-                            FEATURED 3D FLIPBOOK
+                            FEATURED 8-PAGE 3D FLIPBOOK
                           </span>
                           <h3 className="font-editorial text-2xl font-semibold text-white">
-                            {(albums[0] || DEFAULT_OFFLINE_ALBUMS[0]).title}
+                            {(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0]).title}
                           </h3>
                           <p className="text-xs text-neutral-300">
-                            Click to experience 1.50s 3D book flip + hand swipe &rarr;
+                            No sign-in needed to watch · Tap to flip in 3D &rarr;
                           </p>
                         </div>
                       </div>
@@ -929,12 +917,12 @@ export default function App() {
 
                   <section className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
                     <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] p-4">
-                      <p className="text-xs text-neutral-500">Permanent Cloud Albums</p>
+                      <p className="text-xs text-neutral-500">Interactive 3D Photo Books</p>
                       <p className="mt-1 font-mono text-2xl font-semibold tabular-nums text-neutral-900 dark:text-white">
                         {albums.length}
                       </p>
                       <p className="mt-1 text-xs text-neutral-500">
-                        Cloud SQL Zero-Delete Policy
+                        Encrypted Cloud SQL Hosting
                       </p>
                     </div>
 
@@ -1229,72 +1217,101 @@ export default function App() {
                  ================================================================= */}
               <section
                 id="albums"
-                className="mt-10 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/80 dark:border-neutral-800/80 pb-5"
+                className="mt-10 flex flex-col gap-4 border-b border-neutral-200/80 dark:border-neutral-800/80 pb-5"
               >
-                <div>
-                  <p className="text-xs font-mono text-[#996515] dark:text-[#D4AF37]">
-                    {!user
-                      ? 'Curated Studio Exhibition'
-                      : showingDemoAlbums
-                      ? 'Starter Exhibition Collection'
-                      : 'Private Heirloom Monograph Vault'}
-                  </p>
-                  <h2 className="mt-1 font-editorial text-3xl sm:text-4xl font-semibold text-neutral-900 dark:text-white">
-                    {!user
-                      ? `Demo 3D Albums (${albums.length})`
-                      : showingDemoAlbums
-                      ? `Starter Demo Albums (${albums.length})`
-                      : `My Private Albums (${albums.length})`}
-                  </h2>
-                  <p className="mt-1 text-xs sm:text-sm text-neutral-500 max-w-xl">
-                    {!user
-                      ? 'Explore curated 3D books before signing in. Sign in with Google to curate your private vault.'
-                      : showingDemoAlbums
-                      ? 'Start by exploring these hardcover demos or upload your own photos to publish a private 3D album.'
-                      : 'Visible exclusively in your private library, or to guests who scan an individual album QR Pass.'}
-                  </p>
-                </div>
-
-                {/* Search + Layout View Switcher (Book Showcase | Bento Gallery) */}
-                <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                  <div className="relative flex-1 sm:w-56">
-                    <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search albums..."
-                      className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] pl-9 pr-4 py-2 text-xs text-neutral-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
-                    />
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-mono text-[#996515] dark:text-[#D4AF37]">
+                      {!user
+                        ? 'Curated Indian & Couple 3D Exhibition · Free Preview'
+                        : showingDemoAlbums
+                        ? 'Starter 8-Page Exhibition Collection'
+                        : 'Private 3D Photo Album Studio'}
+                    </p>
+                    <h2 className="mt-1 font-editorial text-3xl sm:text-4xl font-semibold text-neutral-900 dark:text-white">
+                      {!user
+                        ? `Showcase 3D Albums (${albums.length})`
+                        : showingDemoAlbums
+                        ? `Starter Showcase Albums (${albums.length})`
+                        : `My Private Albums (${albums.length})`}
+                    </h2>
+                    <p className="mt-1 text-xs sm:text-sm text-neutral-500 max-w-xl">
+                      {!user
+                        ? 'Watch all 5 Indian dress, expressive eye & couple love albums in 3D — no login required.'
+                        : showingDemoAlbums
+                        ? 'Explore these 8-page hardcover albums or create your own private 3D book with Picsine Ultra.'
+                        : 'Visible exclusively in your private library, or to guests who scan an individual album QR Pass.'}
+                    </p>
                   </div>
 
-                  <div className="flex items-center gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#17171E] p-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setAlbumLayoutMode('showcase')}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                        albumLayoutMode === 'showcase'
-                          ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
-                          : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <BookMarked className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <span>Book Showcase</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAlbumLayoutMode('bento')}
-                      className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                        albumLayoutMode === 'bento'
-                          ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
-                          : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5 text-[#D4AF37]" />
-                      <span>Bento Gallery</span>
-                    </button>
+                  {/* Search + Layout View Switcher (Book Showcase | Bento Gallery) */}
+                  <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+                    <div className="relative flex-1 sm:w-56">
+                      <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Search albums..."
+                        className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] pl-9 pr-4 py-2 text-xs text-neutral-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#17171E] p-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setAlbumLayoutMode('showcase')}
+                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                          albumLayoutMode === 'showcase'
+                            ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
+                            : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <BookMarked className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>Book Showcase</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAlbumLayoutMode('bento')}
+                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                          albumLayoutMode === 'bento'
+                            ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
+                            : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        <LayoutGrid className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        <span>Bento Gallery</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
+
+                {/* Interactive Category Filter Tabs for the 5 Showcase Albums */}
+                {showingDemoAlbums && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    {(
+                      [
+                        { id: 'all', label: 'All 5 Editions' },
+                        { id: 'couples', label: 'Couple Love Stories' },
+                        { id: 'indian', label: 'Indian Saree & Ethnic' },
+                        { id: 'eyes', label: 'HD Eyes & Portraits' },
+                      ] as const
+                    ).map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setShowcaseCategory(cat.id)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                          showcaseCategory === cat.id
+                            ? 'bg-[#D4AF37] text-[#0A0A0C] font-semibold shadow-sm'
+                            : 'bg-neutral-200/70 dark:bg-[#17171E] text-neutral-700 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-white'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </section>
 
               {/* Album Collection Stage (Switches Smoothly Between 3D Book Monograph Showcase & Bento Gallery) */}
@@ -1326,14 +1343,15 @@ export default function App() {
                           return (
                             <motion.article
                               key={album.slug}
-                              initial={{ opacity: 0, y: 20 }}
-                              animate={{ opacity: 1, y: 0 }}
+                              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              whileHover={{ y: -4 }}
                               transition={{
                                 duration: 0.45,
-                                delay: Math.min(idx * 0.07, 0.35),
+                                delay: Math.min(idx * 0.06, 0.3),
                                 ease: [0.22, 1, 0.36, 1],
                               }}
-                              className="group relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center rounded-3xl border border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#111116] p-5 sm:p-7 transition-colors duration-300 hover:border-[#D4AF37]/65"
+                              className="group relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center rounded-3xl border border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#111116] p-5 sm:p-7 transition-colors duration-300 hover:border-[#D4AF37]/75 shadow-sm hover:shadow-[0_18px_45px_rgba(212,175,55,0.12)]"
                             >
                               {/* Left: 3D Hardcover Physical Book Mockup + Mini Filmstrip */}
                               <div className="lg:col-span-5 flex flex-col items-center">
@@ -1433,31 +1451,33 @@ export default function App() {
                                   <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-neutral-500 border-t border-neutral-200/70 dark:border-neutral-800/80 pt-3.5">
                                     <span>
                                       {album.musicCustomDataUrl
-                                        ? 'Original Studio Soundtrack Attached'
+                                        ? 'Personal Event Audio Attached'
                                         : 'Natural Page-Flip Audio'}
                                     </span>
                                     <span aria-hidden="true">·</span>
-                                    <span>Sky-Shot Fireworks Ready</span>
+                                    <span>Sky-Shot Intro Ready</span>
                                     <span aria-hidden="true">·</span>
                                     <span>Public QR Pass Active</span>
                                   </div>
                                 </div>
 
                                 {/* Primary Action Bar */}
-                                <div className="flex flex-wrap items-center gap-3 pt-1">
+                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
                                   <button
                                     type="button"
                                     onClick={() => setActiveBookAlbum(album)}
-                                    className="btn-luxury-gold flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-3 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] cursor-pointer whitespace-nowrap"
+                                    className="btn-luxury-gold flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] cursor-pointer whitespace-nowrap"
                                   >
                                     <BookOpen className="w-4 h-4" />
                                     <span>Open 3D Album</span>
                                   </button>
 
+                                  <ChakriButton visible={!isChakriSpinning} onLaunch={launchChakri} />
+
                                   <button
                                     type="button"
                                     onClick={() => setShareModalAlbum(album)}
-                                    className="btn-luxury-interactive flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/60 bg-[#D4AF37]/12 px-4 py-3 text-xs font-semibold text-[#996515] dark:text-[#F8E7B5] hover:bg-[#D4AF37]/22 cursor-pointer whitespace-nowrap"
+                                    className="btn-luxury-interactive flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/60 bg-[#D4AF37]/12 px-4 py-2.5 text-xs font-semibold text-[#996515] dark:text-[#F8E7B5] hover:bg-[#D4AF37]/22 cursor-pointer whitespace-nowrap"
                                   >
                                     <ScanLine className="w-4 h-4 text-[#D4AF37]" />
                                     <span>Animated QR Pass</span>
@@ -1466,10 +1486,10 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() => openCreateOrUpgradeModal(album)}
-                                    className="btn-luxury-interactive flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-4 py-3 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
+                                    className="btn-luxury-interactive flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-4 py-2.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
                                   >
                                     <Pencil className="w-3.5 h-3.5 text-[#D4AF37]" />
-                                    <span>Edit Album</span>
+                                    <span>Edit</span>
                                   </button>
                                 </div>
                               </div>
@@ -1567,7 +1587,7 @@ export default function App() {
                                   {album.subtitle}
                                 </p>
 
-                                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                                <div className="mt-4 flex flex-wrap items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() => setActiveBookAlbum(album)}
@@ -1576,6 +1596,7 @@ export default function App() {
                                     <BookOpen className="w-3.5 h-3.5" />
                                     <span>Open 3D Book</span>
                                   </button>
+                                  <ChakriButton compact visible={!isChakriSpinning} onLaunch={launchChakri} />
                                   <button
                                     type="button"
                                     onClick={() => openCreateOrUpgradeModal(album)}
@@ -1613,19 +1634,19 @@ export default function App() {
                 )}
               </div>
 
-              {/* Permanent Cloud Storage & Offline Architecture Section */}
+              {/* Encrypted Data Security, Offline Access & Compliance Overview Section */}
               <section className="mt-12 rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] p-6 sm:p-8">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#996515] dark:text-[#D4AF37]">
                       <ShieldCheck className="w-4 h-4" />
-                      <span>01. Permanent Cloud SQL Vault</span>
+                      <span>01. Encrypted Private Hosting</span>
                     </div>
                     <h3 className="mt-1 font-editorial text-xl font-semibold text-neutral-900 dark:text-white">
-                      Zero-Delete Data Protection
+                      Secure Cloud SQL Database
                     </h3>
                     <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                      Every uploaded photo plate and album record is stored in your relational PostgreSQL database with an append-only preservation policy so memories are never deleted.
+                      Personal photos and optional greeting audio are saved in encrypted PostgreSQL storage linked strictly to your verified Google account and private QR share link.
                     </p>
                   </div>
 
@@ -1635,38 +1656,122 @@ export default function App() {
                       <span>02. Offline IndexedDB &amp; PWA</span>
                     </div>
                     <h3 className="mt-1 font-editorial text-xl font-semibold text-neutral-900 dark:text-white">
-                      View Photos Without Internet
+                      View Albums Without Internet
                     </h3>
                     <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                      Picsine automatically caches your albums and photos locally inside your device&apos;s IndexedDB and Service Worker cache so you can flip through every page offline.
+                      Picsine caches your albums locally inside your browser&apos;s IndexedDB and Service Worker cache so you can flip through every 3D page anytime offline.
                     </p>
                   </div>
 
                   <div>
                     <div className="flex items-center gap-2 text-xs font-semibold text-[#996515] dark:text-[#D4AF37]">
                       <Lock className="w-4 h-4" />
-                      <span>03. Animated Black &amp; Gold Picsine Seal</span>
+                      <span>03. 100% Refund Protection</span>
                     </div>
                     <h3 className="mt-1 font-editorial text-xl font-semibold text-neutral-900 dark:text-white">
-                      Signature Book Colophon
+                      Pro (₹{proPlanPriceInr}/30d) &amp; Ultra Premium (₹{ultraPlanPriceInr}/6m)
                     </h3>
                     <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                      Flip or swipe to the final page of any album to view the animated golden Picsine envelope-heart emblem set on a jet-black hardcover background.
+                      Instant digital tool activation via Cashfree Payments (India&apos;s 3rd largest payment gateway). If a paid pass fails to activate, a 100% refund is processed within 5–7 business days.
                     </p>
                   </div>
                 </div>
               </section>
             </main>
 
-            <footer className="mt-12 border-t border-neutral-200 dark:border-neutral-800 px-6 py-6 text-xs text-neutral-500">
-              <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-2.5">
-                  <AnimatedBlackGoldLogo size="xs" />
-                  <span>Picsine 3D Photo Album &amp; Permanent Cloud Vault</span>
+            <footer className="mt-12 border-t border-neutral-200 dark:border-neutral-800 px-6 py-8 text-xs text-neutral-500">
+              <div className="mx-auto max-w-7xl space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-2.5">
+                    <AnimatedBlackGoldLogo size="xs" />
+                    <span className="font-medium text-neutral-700 dark:text-neutral-300">
+                      Picsine — Personalized 3D Photo Album &amp; Digital Greeting Studio
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-neutral-600 dark:text-neutral-400">
+                    <span>Merchant: {subscription?.merchantName || 'Picsine'}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Deoria, Uttar Pradesh, India</span>
+                    <span aria-hidden="true">·</span>
+                    <a
+                      href="tel:+919026977582"
+                      className="text-[#996515] dark:text-[#F3D27A] hover:underline"
+                    >
+                      +91 9026977582
+                    </a>
+                    <span aria-hidden="true">·</span>
+                    <a
+                      href="mailto:cv8715833@gmail.com"
+                      className="text-[#996515] dark:text-[#F3D27A] hover:underline"
+                    >
+                      cv8715833@gmail.com
+                    </a>
+                    <span aria-hidden="true">·</span>
+                    <a
+                      href="mailto:yashvishawakarma898@gmail.com"
+                      className="hover:text-[#996515] dark:hover:text-[#F3D27A] hover:underline"
+                    >
+                      yashvishawakarma898@gmail.com
+                    </a>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span>Built for Fast Edge &amp; Serverless Performance · Offline Ready</span>
-                </div>
+
+                {/* Mandatory Compliance & Legal Policy Navigation Links */}
+                <nav
+                  aria-label="Legal and Policy Links"
+                  className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-neutral-200/70 dark:border-neutral-800/80 pt-4"
+                >
+                  <a
+                    href="/privacy-policy"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalDoc('privacy');
+                    }}
+                    className="hover:text-neutral-900 dark:hover:text-[#F3D27A] hover:underline transition-colors cursor-pointer"
+                  >
+                    Privacy Policy
+                  </a>
+                  <a
+                    href="/terms-and-conditions"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalDoc('terms');
+                    }}
+                    className="hover:text-neutral-900 dark:hover:text-[#F3D27A] hover:underline transition-colors cursor-pointer"
+                  >
+                    Terms &amp; Conditions
+                  </a>
+                  <a
+                    href="/refund-policy"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalDoc('refund');
+                    }}
+                    className="hover:text-neutral-900 dark:hover:text-[#F3D27A] hover:underline transition-colors cursor-pointer"
+                  >
+                    Refund &amp; Cancellation Policy
+                  </a>
+                  <a
+                    href="/shipping-delivery-policy"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalDoc('delivery');
+                    }}
+                    className="hover:text-neutral-900 dark:hover:text-[#F3D27A] hover:underline transition-colors cursor-pointer"
+                  >
+                    Digital Delivery Policy
+                  </a>
+                  <a
+                    href="/contact-us"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setActiveLegalDoc('contact');
+                    }}
+                    className="hover:text-neutral-900 dark:hover:text-[#F3D27A] hover:underline transition-colors cursor-pointer"
+                  >
+                    Contact &amp; Support Desk
+                  </a>
+                </nav>
               </div>
             </footer>
 
@@ -1770,7 +1875,7 @@ export default function App() {
                   >
                     <Crown className="w-4 h-4" />
                   </motion.span>
-                  <span className="relative z-10">Picsine Ultra</span>
+                  <span className="relative z-10">Plans</span>
                 </motion.button>
               </div>
             </nav>
@@ -1882,7 +1987,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* 30-Day Pro Plan Razorpay Checkout Modal ("Digital vault by chandan sir") */}
+      {/* Dual-Plan Cashfree Checkout Modal (Pro Plan ₹139 / 30d & Ultra Premium Plan ₹589 / 6m) */}
       <AnimatePresence>
         {showProModal && (
           <ProSubscriptionModal
@@ -1896,8 +2001,12 @@ export default function App() {
             userName={user?.displayName}
             onRequireGoogleSignIn={handleGoogleSignIn}
             subscription={subscription}
-            razorpayConfigured={razorpayConfigured}
+            cashfreeConfigured={cashfreeConfigured}
+            cashfreeMode={cashfreeMode}
             defaultPriceInr={proPlanPriceInr}
+            defaultUltraPriceInr={ultraPlanPriceInr}
+            plans={availablePlans}
+            onOpenLegalDoc={(tab) => setActiveLegalDoc(tab)}
             onSubscriptionActivated={(sub) => {
               setSubscription(sub);
               setShowProModal(false);
@@ -1908,6 +2017,21 @@ export default function App() {
                 setShowCreateModal(true);
               }
             }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Public Legal Compliance Pages Modal (Privacy, Terms, Refund, Digital Delivery, Contact) */}
+      <AnimatePresence>
+        {activeLegalDoc && (
+          <LegalComplianceModal
+            key="legal-compliance-modal"
+            activeTab={activeLegalDoc}
+            onSelectTab={(tab) => setActiveLegalDoc(tab)}
+            onClose={() => setActiveLegalDoc(null)}
+            merchantName={subscription?.merchantName || 'Picsine'}
+            priceInr={proPlanPriceInr}
+            ultraPriceInr={ultraPlanPriceInr}
           />
         )}
       </AnimatePresence>

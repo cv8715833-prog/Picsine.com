@@ -496,7 +496,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
         onRequireProUpgrade?.();
       } else {
         setErrorMsg(
-          data?.error || 'Could not save album to Cloud Vault. Please try again.'
+          data?.error || 'Could not save your 3D album. Please try again.'
         );
       }
     } catch {
@@ -1004,24 +1004,24 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                 </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-semibold text-neutral-900 dark:text-neutral-100">
-                    3. Bottom Section — Add Song, Audio, or Video (100% Original Audio Clarity)
+                    3. Bottom Section — Add Personal Greeting Audio or Event Clip (Optional)
                   </h3>
                   <p className="text-xs text-neutral-500">
-                    Attach any Song/Audio (kept at 100% original studio sound quality) or a Video clip (extracts crystal-clear 16-bit audio). Optional — album also works without music.
+                    Attach your own personal voice wish, royalty-free track, or short celebration clip audio solely for this private album. Users must only upload audio/video they own or hold rights to use.
                   </p>
                 </div>
               </div>
 
               <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                100% Original Song Quality
+                Clear Personal Audio
               </span>
             </div>
 
-            {/* Two Clear Upload Buttons for Song/Audio OR Video in the Bottom Section */}
+            {/* Two Clear Upload Buttons for Personal Audio OR Event Clip */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="flex items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-[#D4AF37]/60 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 px-4 py-3.5 text-xs sm:text-sm font-semibold text-neutral-900 dark:text-[#F3E5AB] transition-colors cursor-pointer">
                 <Music className="w-5 h-5 text-[#D4AF37] shrink-0" />
-                <span>Upload Song / Audio (MP3, M4A, WAV)</span>
+                <span>Upload Personal Audio / Music</span>
                 <input
                   type="file"
                   accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg"
@@ -1032,7 +1032,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
               <label className="flex items-center justify-center gap-2.5 rounded-xl border-2 border-dashed border-[#D4AF37]/60 bg-[#D4AF37]/10 hover:bg-[#D4AF37]/20 px-4 py-3.5 text-xs sm:text-sm font-semibold text-neutral-900 dark:text-[#F3E5AB] transition-colors cursor-pointer">
                 <Video className="w-5 h-5 text-[#D4AF37] shrink-0" />
-                <span>Upload Video for Song / Scene (MP4, MOV)</span>
+                <span>Upload Event Video Clip Audio</span>
                 <input
                   type="file"
                   accept="video/*,.mp4,.mov,.webm"
@@ -1042,7 +1042,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
               </label>
             </div>
 
-            {/* Live Song / Video Preview Card with Built-In Audio Player & Cut (X) Button */}
+            {/* Live Audio / Video Preview Card with Built-In Audio Player & Cut (X) Button */}
             <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/80 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1058,8 +1058,8 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
                       {customMusicFileName
-                        ? `${customMediaKind === 'video' ? 'Video Soundtrack Attached' : 'Studio Song Attached'}: ${customMusicFileName}`
-                        : 'No Song or Video Attached (Album will play with natural page-flip & sky-shot sounds)'}
+                        ? `${customMediaKind === 'video' ? 'Event Clip Audio Attached' : 'Personal Album Audio Attached'}: ${customMusicFileName}`
+                        : 'No Audio Attached (Album plays with natural page-flip & ambient effects)'}
                     </p>
                     {musicCustomDataUrl && (
                       <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
