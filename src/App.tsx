@@ -372,14 +372,25 @@ export default function App() {
       })
       .catch(() => {});
 
+    const envPixelId =
+      typeof import.meta.env.VITE_META_PIXEL_ID === 'string'
+        ? import.meta.env.VITE_META_PIXEL_ID.trim()
+        : '';
+
     fetch('/api/config/public')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.metaPixelId) {
           initMetaPixel(data.metaPixelId);
+        } else if (envPixelId) {
+          initMetaPixel(envPixelId);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (envPixelId) {
+          initMetaPixel(envPixelId);
+        }
+      });
   }, []);
 
   // Step 3: Strict Album Visibility & 30-Day Pro Subscription Status Sync:

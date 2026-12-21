@@ -111,7 +111,8 @@ function getTrustedAppOrigin(req: express.Request): string {
         (parsed.protocol === 'https:' &&
           (host === 'picsine.ai.studio' ||
             host.endsWith('.run.app') ||
-            host.endsWith('.ai.studio')))
+            host.endsWith('.ai.studio') ||
+            host.endsWith('.vercel.app')))
       ) {
         return parsed.origin;
       }
@@ -126,7 +127,8 @@ function getTrustedAppOrigin(req: express.Request): string {
     if (
       cleanHost === 'picsine.ai.studio' ||
       cleanHost.endsWith('.run.app') ||
-      cleanHost.endsWith('.ai.studio')
+      cleanHost.endsWith('.ai.studio') ||
+      cleanHost.endsWith('.vercel.app')
     ) {
       return `https://${hostHeader}`;
     }
@@ -230,9 +232,8 @@ async function verifyCashfreeOrderWithApi(
   };
 }
 
-async function startServer() {
+export function createApp() {
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
 
   // Hardened reverse proxy & transport security headers
   app.set('trust proxy', 1);
@@ -865,6 +866,13 @@ async function startServer() {
     }
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApp();
+  const PORT = Number(process.env.PORT) || 3000;
+
   // Also serve built dist/assets if a cached service worker requests a hashed bundle while running in dev mode
   const distAssetsPath = path.join(process.cwd(), 'dist', 'assets');
   if (fs.existsSync(distAssetsPath)) {
@@ -895,4 +903,9 @@ async function startServer() {
   });
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+export default createApp;
+
