@@ -509,6 +509,85 @@
   transform: perspective(1100px) rotateY(-2deg) rotateX(0deg) translateY(-5px) scale(1.02);
 }
 
+/* ============================================================================
+   PICSINE KINETIC FAST LOADER (Slow Start -> Rapid Whip Acceleration, NO heart)
+   ============================================================================ */
+@keyframes pk-whip-cw {
+  0% {
+    transform: rotate(0deg);
+  }
+  28% {
+    transform: rotate(48deg);
+  }
+  72% {
+    transform: rotate(295deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes pk-whip-ccw {
+  0% {
+    transform: rotate(0deg);
+  }
+  24% {
+    transform: rotate(-38deg);
+  }
+  76% {
+    transform: rotate(-310deg);
+  }
+  100% {
+    transform: rotate(-360deg);
+  }
+}
+
+@keyframes pk-core-pulse {
+  0%, 100% {
+    transform: scale(0.88);
+    opacity: 0.78;
+  }
+  42% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+@keyframes pk-bar-accelerate {
+  0% {
+    transform: translateX(-110%) scaleX(0.55);
+  }
+  30% {
+    transform: translateX(-45%) scaleX(0.75);
+  }
+  75% {
+    transform: translateX(130%) scaleX(1.15);
+  }
+  100% {
+    transform: translateX(220%) scaleX(0.6);
+  }
+}
+
+.picsine-kinetic-outer {
+  animation: pk-whip-cw 0.92s cubic-bezier(0.7, 0.04, 0.22, 1) infinite;
+  will-change: transform;
+}
+
+.picsine-kinetic-inner {
+  animation: pk-whip-ccw 0.72s cubic-bezier(0.68, 0.05, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.picsine-kinetic-core,
+.picsine-kinetic-pulse {
+  animation: pk-core-pulse 0.92s ease-in-out infinite;
+}
+
+.picsine-kinetic-bar {
+  animation: pk-bar-accelerate 0.95s cubic-bezier(0.72, 0.02, 0.2, 1) infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .picsine-logo-svg.pl-play *,
   .picsine-logo-svg.pl-loader *,
@@ -516,7 +595,12 @@
   .animate-open-cover-nudge,
   .animate-qr-laser,
   .animate-qr-brackets,
-  .animate-qr-halo {
+  .animate-qr-halo,
+  .picsine-kinetic-outer,
+  .picsine-kinetic-inner,
+  .picsine-kinetic-core,
+  .picsine-kinetic-pulse,
+  .picsine-kinetic-bar {
     animation: none !important;
   }
   .picsine-logo-svg .pl-ring,
@@ -528,5 +612,6 @@
     display: none;
   }
 }
+
 
 

@@ -172,9 +172,9 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                <h4 className="text-sm font-semibold text-white">5. Your Data Deletion Rights</h4>
+                <h4 className="text-sm font-semibold text-white">5. Your Data Deletion Rights &amp; Official Contact Emails</h4>
                 <p>
-                  You may request deletion of your albums or complete account removal anytime by emailing <a href="mailto:cv8715833@gmail.com" className="text-[#F3D27A] underline">cv8715833@gmail.com</a> from your registered email address. Verified deletion requests are completed within 7 business days.
+                  You may request deletion of your albums, account removal, or share suggestions and feature update ideas anytime by emailing <a href="mailto:helpsenatorzoyaassistant@gmail.com" className="text-[#F3D27A] underline">helpsenatorzoyaassistant@gmail.com</a>. Verified deletion requests are completed within 7 business days. For any payment or billing-related issue, please message our official payment support email at <a href="mailto:picsine2@gmail.com" className="text-[#F3D27A] underline">picsine2@gmail.com</a>.
                 </p>
               </div>
             </section>
@@ -223,7 +223,7 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-white">3. Notice &amp; Immediate Takedown</h4>
                 <p>
-                  If any rights holder notifies us of unauthorized copyrighted audio, video, or photography at <a href="mailto:cv8715833@gmail.com" className="text-[#F3D27A] underline">cv8715833@gmail.com</a>, the offending album and media will be permanently removed within 24–48 hours and the offending account may be terminated without refund.
+                  If any rights holder notifies us of unauthorized copyrighted audio, video, or photography at <a href="mailto:helpsenatorzoyaassistant@gmail.com" className="text-[#F3D27A] underline">helpsenatorzoyaassistant@gmail.com</a>, the offending album and media will be permanently removed within 24–48 hours and the offending account may be terminated without refund.
                 </p>
               </div>
 
@@ -279,7 +279,7 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
               <div className="space-y-2">
                 <h4 className="text-sm font-semibold text-white">4. How to Request a Refund</h4>
                 <p>
-                  Email <a href="mailto:cv8715833@gmail.com" className="text-[#F3D27A] underline">cv8715833@gmail.com</a> within 7 days of the transaction with your Google login email, Cashfree Order/Payment ID (<code className="text-[#F3D27A]">pcs_...</code>), and transaction screenshot.
+                  Email our official payment support email <a href="mailto:picsine2@gmail.com" className="text-[#F3D27A] underline">picsine2@gmail.com</a> within 7 days of the transaction with your Google login email, Cashfree Order/Payment ID (<code className="text-[#F3D27A]">pcs_...</code>), and transaction screenshot.
                 </p>
               </div>
             </section>
@@ -305,7 +305,7 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
                   <strong className="text-white">Instant QR Pass &amp; Link Delivery:</strong> Once you finish creating a 3D album in the studio, your shareable album web link and downloadable QR Greeting Pass are generated instantaneously inside your browser.
                 </li>
                 <li>
-                  <strong className="text-white">Delayed Activation Support:</strong> In rare banking network delays where payment succeeds but activation stalls, email <a href="mailto:cv8715833@gmail.com" className="text-[#F3D27A] underline">cv8715833@gmail.com</a> and our team will either activate your pass manually within 4–12 hours or issue a full refund.
+                  <strong className="text-white">Delayed Activation Support:</strong> In rare banking network delays where payment succeeds but activation stalls, email our official payment support address at <a href="mailto:picsine2@gmail.com" className="text-[#F3D27A] underline">picsine2@gmail.com</a> and our team will either activate your pass manually within 4–12 hours or issue a full refund.
                 </li>
               </ul>
             </section>
@@ -338,15 +338,26 @@ export const LegalComplianceModal: React.FC<LegalComplianceModalProps> = ({
                     +91 9026977582
                   </a>
                 </div>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-neutral-800/80 pb-2.5">
-                  <span className="text-neutral-400">Official Support &amp; Grievance Emails</span>
-                  <div className="flex flex-col sm:items-end gap-0.5">
-                    <a href="mailto:cv8715833@gmail.com" className="font-mono text-[#F3D27A] underline">
-                      cv8715833@gmail.com
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 border-b border-neutral-800/80 pb-3">
+                  <span className="text-neutral-400">Suggestions &amp; Feature Updates</span>
+                  <div className="flex flex-col sm:items-end gap-0.5 sm:text-right">
+                    <a href="mailto:helpsenatorzoyaassistant@gmail.com" className="font-mono text-[#F3D27A] underline break-all">
+                      helpsenatorzoyaassistant@gmail.com
                     </a>
-                    <a href="mailto:yashvishawakarma898@gmail.com" className="font-mono text-neutral-300 hover:text-[#F3D27A] underline">
-                      yashvishawakarma898@gmail.com
+                    <span className="text-[11px] text-neutral-400">
+                      Share suggestions or ideas for updates you&apos;d like to see on Picsine.
+                    </span>
+                  </div>
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 border-b border-neutral-800/80 pb-3">
+                  <span className="text-neutral-400">Payment Issues (Official Email)</span>
+                  <div className="flex flex-col sm:items-end gap-0.5 sm:text-right">
+                    <a href="mailto:picsine2@gmail.com" className="font-mono text-white hover:text-[#F3D27A] underline break-all">
+                      picsine2@gmail.com
                     </a>
+                    <span className="text-[11px] text-neutral-400">
+                      Official email — message us for any payment, refund, or billing problem.
+                    </span>
                   </div>
                 </div>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-neutral-800/80 pb-2.5">

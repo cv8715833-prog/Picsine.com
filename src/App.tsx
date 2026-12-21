@@ -27,8 +27,6 @@ import {
   PlusCircle,
   Pencil,
   ScanLine,
-  LayoutGrid,
-  BookMarked,
   Download,
   MessageCircle,
   Copy,
@@ -36,6 +34,7 @@ import {
   Palette,
   Camera,
   Crown,
+  Trash2,
 } from 'lucide-react';
 import { auth, googleAuthProvider } from './lib/firebase.ts';
 import { AlbumRecord } from './types.ts';
@@ -44,18 +43,18 @@ import {
   saveSingleAlbumToOfflineVault,
   getOfflineVaultAlbumsForUser,
   getOfflineAlbumBySlug,
+  deleteAlbumFromOfflineVault,
   getAlbumCreationDraft,
 } from './lib/offlineVault.ts';
+import { initMetaPixel, trackMetaPixelEvent } from './lib/metaPixel.ts';
 import { BookFlipViewer3D } from './components/BookFlipViewer3D.tsx';
 import { ShareQRModal, getPublicAlbumShareUrl } from './components/ShareQRModal.tsx';
 import { CreateAlbumModal } from './components/CreateAlbumModal.tsx';
 import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton.tsx';
 import { HiddenAdminConsoleModal } from './components/HiddenAdminConsoleModal.tsx';
 import { AnimatedBlackGoldLogo } from './components/AnimatedBlackGoldLogo.tsx';
-import {
-  PicsineIntroSplash,
-  PicsineHeartEnvelopeSvg,
-} from './components/PicsineHeartEnvelopeSplash.tsx';
+import { PicsineIntroSplash } from './components/PicsineHeartEnvelopeSplash.tsx';
+import { PicsineFastLoader } from './components/PicsineFastLoader.tsx';
 import {
   LuxuryQRScannerCard,
   LiveQRScannerPanel,
@@ -84,6 +83,25 @@ import {
 } from './components/LegalComplianceModal.tsx';
 
 const DEFAULT_OFFLINE_ALBUMS: AlbumRecord[] = SHOWCASE_DEMO_ALBUMS;
+const INTRO_SEEN_STORAGE_KEY = 'picsine_intro_seen_v1';
+
+function dedupeAlbums(list: AlbumRecord[]): AlbumRecord[] {
+  const seenIds = new Set<number>();
+  const seenSlugs = new Set<string>();
+  const unique: AlbumRecord[] = [];
+  for (const alb of list) {
+    if (!alb) continue;
+    const slugKey = (alb.slug || '').trim().toLowerCase();
+    const hasId = typeof alb.id === 'number' && Number.isFinite(alb.id);
+    if ((hasId && seenIds.has(alb.id)) || (slugKey && seenSlugs.has(slugKey))) {
+      continue;
+    }
+    if (hasId) seenIds.add(alb.id);
+    if (slugKey) seenSlugs.add(slugKey);
+    unique.push(alb);
+  }
+  return unique;
+}
 
 function detectInitialPolicyDoc(): LegalDocTab | null {
   if (typeof window === 'undefined') return null;
@@ -104,10 +122,18 @@ export default function App() {
       : null;
   const initialPolicyDoc = detectInitialPolicyDoc();
 
-  // 1. Sequence Stage: Skip splash when opening a shared QR link (?album=...) or direct policy link
-  const [stage, setStage] = useState<'splash' | 'login' | 'dashboard'>(() =>
-    initialSharedSlug || initialPolicyDoc ? 'dashboard' : 'splash'
-  );
+  // 1. Sequence Stage: Play intro animation ONLY on first visit ever (skip on reloads, shared QR, or policy links)
+  const [stage, setStage] = useState<'splash' | 'login' | 'dashboard'>(() => {
+    if (initialSharedSlug || initialPolicyDoc) return 'dashboard';
+    try {
+      if (window.localStorage.getItem(INTRO_SEEN_STORAGE_KEY) === '1') {
+        return 'dashboard';
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'splash';
+  });
   const [activeLegalDoc, setActiveLegalDoc] = useState<LegalDocTab | null>(initialPolicyDoc);
   const [loadingSharedQRAlbum, setLoadingSharedQRAlbum] = useState<boolean>(
     Boolean(initialSharedSlug)
@@ -132,8 +158,11 @@ export default function App() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingAlbum, setEditingAlbum] = useState<AlbumRecord | null>(null);
 
-  // Redesigned My Albums, Showcase Categories, Diwali Chakri & QR Scanner Studio States
-  const [albumLayoutMode, setAlbumLayoutMode] = useState<'showcase' | 'bento'>('showcase');
+  const [albumPendingDelete, setAlbumPendingDelete] = useState<AlbumRecord | null>(null);
+  const [isDeletingAlbum, setIsDeletingAlbum] = useState(false);
+  const [deleteAlbumError, setDeleteAlbumError] = useState<string | null>(null);
+
+  // Showcase Categories, Diwali Chakri & QR Scanner Studio States
   const [showcaseCategory, setShowcaseCategory] = useState<ShowcaseCategoryFilter>('all');
   const [chakriBurst, setChakriBurst] = useState<ChakriBurstEvent | null>(null);
   const [isChakriSpinning, setIsChakriSpinning] = useState(false);
@@ -173,18 +202,81 @@ export default function App() {
   );
 
   const openCreateOrUpgradeModal = (albumToEdit?: AlbumRecord | null) => {
+    // Always exit native fullscreen and close the 3D viewer so Edit / Plans modal opens immediately
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+    } catch {
+      // ignore fullscreen errors
+    }
+    setActiveBookAlbum(null);
+
     if (!hasProCreateAccess) {
-      setActiveBookAlbum(null);
       setShowCreateModal(false);
       setEditingAlbum(null);
       setPendingEditAfterUpgrade(albumToEdit || null);
       setShowProModal(true);
+      trackMetaPixelEvent('InitiateCheckout', { content_name: 'Picsine Studio Plans' });
       return;
     }
     if (albumToEdit) {
+      setShowCreateModal(false);
       setEditingAlbum(albumToEdit);
     } else {
+      setEditingAlbum(null);
       setShowCreateModal(true);
+    }
+  };
+
+  const handleOpenAlbumViewer = (album: AlbumRecord) => {
+    setActiveBookAlbum(album);
+    trackMetaPixelEvent('ViewContent', {
+      content_name: album.title,
+      content_type: '3d_album',
+    });
+  };
+
+  const handleConfirmDeleteAlbum = async () => {
+    if (!albumPendingDelete || !idToken) return;
+    setIsDeletingAlbum(true);
+    setDeleteAlbumError(null);
+    try {
+      const res = await fetch(`/api/albums/${encodeURIComponent(String(albumPendingDelete.id))}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not delete album.');
+      }
+
+      const deletedId = albumPendingDelete.id;
+      const deletedSlug = albumPendingDelete.slug;
+      await deleteAlbumFromOfflineVault(deletedSlug).catch(() => {});
+      if (activeBookAlbum?.id === deletedId || activeBookAlbum?.slug === deletedSlug) {
+        setActiveBookAlbum(null);
+      }
+      if (shareModalAlbum?.id === deletedId || shareModalAlbum?.slug === deletedSlug) {
+        setShareModalAlbum(null);
+      }
+      setAlbums((prev) => {
+        const remaining = dedupeAlbums(
+          prev.filter((a) => a.id !== deletedId && a.slug !== deletedSlug)
+        );
+        if (remaining.length === 0) {
+          setShowingDemoAlbums(true);
+          return DEFAULT_OFFLINE_ALBUMS;
+        }
+        return remaining;
+      });
+      setAlbumPendingDelete(null);
+    } catch (err: any) {
+      setDeleteAlbumError(err?.message || 'Unable to delete album right now.');
+    } finally {
+      setIsDeletingAlbum(false);
     }
   };
 
@@ -212,9 +304,25 @@ export default function App() {
     });
   }, [user, showCreateModal]);
 
+  // Mark intro animation seen on first display so reloads go straight to dashboard
+  useEffect(() => {
+    if (stage === 'splash') {
+      try {
+        window.localStorage.setItem(INTRO_SEEN_STORAGE_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [stage]);
+
   // Step 1: Open directly into the 5-album Interactive Showcase after Splash
   // so Meta Ads / Instagram Reels visitors can explore immediately without hitting a forced login wall!
   const handleSplashComplete = React.useCallback(() => {
+    try {
+      window.localStorage.setItem(INTRO_SEEN_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
     setStage((prev) => (prev === 'splash' ? 'dashboard' : prev));
   }, []);
 
@@ -263,6 +371,15 @@ export default function App() {
         }
       })
       .catch(() => {});
+
+    fetch('/api/config/public')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.metaPixelId) {
+          initMetaPixel(data.metaPixelId);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   // Step 3: Strict Album Visibility & 30-Day Pro Subscription Status Sync:
@@ -277,7 +394,7 @@ export default function App() {
         return;
       }
 
-      const cachedUserAlbums = await getOfflineVaultAlbumsForUser(user.uid);
+      const cachedUserAlbums = dedupeAlbums(await getOfflineVaultAlbumsForUser(user.uid));
       if (cachedUserAlbums.length > 0) {
         setAlbums(cachedUserAlbums);
         setShowingDemoAlbums(false);
@@ -323,9 +440,10 @@ export default function App() {
             setSubscription(data.subscription);
           }
           if (Array.isArray(data.albums) && data.albums.length > 0) {
-            setAlbums(data.albums);
+            const uniqueAlbums = dedupeAlbums(data.albums);
+            setAlbums(uniqueAlbums);
             setShowingDemoAlbums(false);
-            await saveAlbumsToOfflineVault(data.albums);
+            await saveAlbumsToOfflineVault(uniqueAlbums);
           } else {
             // New logged-in user with 0 created albums -> show Demo Albums
             setAlbums(DEFAULT_OFFLINE_ALBUMS);
@@ -873,7 +991,7 @@ export default function App() {
 
                         <button
                           onClick={() =>
-                            setActiveBookAlbum(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
+                            handleOpenAlbumViewer(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
                           }
                           className="btn-luxury-interactive flex items-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 px-5 py-3 text-xs sm:text-sm font-medium text-neutral-900 dark:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800 hover:border-[#D4AF37]/70 cursor-pointer whitespace-nowrap shrink-0"
                         >
@@ -885,7 +1003,7 @@ export default function App() {
 
                     <div
                       onClick={() =>
-                        setActiveBookAlbum(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
+                        handleOpenAlbumViewer(albums[1] || albums[0] || DEFAULT_OFFLINE_ALBUMS[0])
                       }
                       className="lg:col-span-5 relative min-h-[280px] rounded-2xl overflow-hidden border border-[#D4AF37]/45 group cursor-pointer shadow-[0_18px_45px_rgba(212,175,55,0.14)]"
                     >
@@ -1184,7 +1302,7 @@ export default function App() {
 
                                 <button
                                   type="button"
-                                  onClick={() => setActiveBookAlbum(selectedQrAlbum)}
+                                  onClick={() => handleOpenAlbumViewer(selectedQrAlbum)}
                                   className="btn-luxury-interactive flex items-center justify-center gap-2 rounded-xl border border-neutral-300 dark:border-neutral-700 px-4 py-3 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
                                 >
                                   <BookOpen className="w-4 h-4 text-[#D4AF37]" />
@@ -1244,9 +1362,9 @@ export default function App() {
                     </p>
                   </div>
 
-                  {/* Search + Layout View Switcher (Book Showcase | Bento Gallery) */}
+                  {/* Search Bar */}
                   <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-                    <div className="relative flex-1 sm:w-56">
+                    <div className="relative flex-1 sm:w-64">
                       <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
@@ -1255,33 +1373,6 @@ export default function App() {
                         placeholder="Search albums..."
                         className="w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] pl-9 pr-4 py-2 text-xs text-neutral-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
                       />
-                    </div>
-
-                    <div className="flex items-center gap-1 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-100 dark:bg-[#17171E] p-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setAlbumLayoutMode('showcase')}
-                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                          albumLayoutMode === 'showcase'
-                            ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
-                            : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <BookMarked className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        <span>Book Showcase</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAlbumLayoutMode('bento')}
-                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                          albumLayoutMode === 'bento'
-                            ? 'bg-white dark:bg-[#23232D] text-neutral-900 dark:text-[#F8E7B5] shadow-sm'
-                            : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <LayoutGrid className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        <span>Bento Gallery</span>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1314,323 +1405,250 @@ export default function App() {
                 )}
               </section>
 
-              {/* Album Collection Stage (Switches Smoothly Between 3D Book Monograph Showcase & Bento Gallery) */}
+              {/* Album Collection Stage — Dedicated 3D Hardcover Book Showcase Only */}
               <div className="mt-8">
                 {loadingAlbums && albums.length === 0 ? (
-                  <div className="space-y-6">
-                    {Array.from({ length: 2 }).map((_, idx) => (
-                      <div
-                        key={idx}
-                        className="h-64 rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] animate-pulse"
-                      />
-                    ))}
+                  <div className="flex flex-col items-center justify-center rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121216] py-20 px-6">
+                    <PicsineFastLoader
+                      size="lg"
+                      label="Loading your 3D albums..."
+                      sublabel="Syncing hardcover books and photo plates"
+                      showBar
+                    />
                   </div>
                 ) : (
-                  <AnimatePresence mode="wait">
-                    {albumLayoutMode === 'showcase' ? (
-                      /* VIEW 1: EDITORIAL 3D HARDCOVER BOOK MONOGRAPH SHOWCASE */
-                      <motion.section
-                        key="albums-view-showcase"
-                        initial={{ opacity: 0, y: 14 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                        className="space-y-6"
-                      >
-                        {filteredAlbums.map((album, idx) => {
-                          const previewPlates = (album.pages || []).slice(0, 3);
-                          const plateIndexLabel = String(idx + 1).padStart(2, '0');
-                          return (
-                            <motion.article
-                              key={album.slug}
-                              initial={{ opacity: 0, y: 24, scale: 0.98 }}
-                              animate={{ opacity: 1, y: 0, scale: 1 }}
-                              whileHover={{ y: -4 }}
-                              transition={{
-                                duration: 0.45,
-                                delay: Math.min(idx * 0.06, 0.3),
-                                ease: [0.22, 1, 0.36, 1],
-                              }}
-                              className="group relative grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center rounded-3xl border border-neutral-200 dark:border-neutral-800/90 bg-white dark:bg-[#111116] p-5 sm:p-7 transition-colors duration-300 hover:border-[#D4AF37]/75 shadow-sm hover:shadow-[0_18px_45px_rgba(212,175,55,0.12)]"
+                  <section className="space-y-4">
+                    {filteredAlbums.map((album, idx) => {
+                      const previewPlates = (album.pages || []).slice(0, 3);
+                      const plateIndexLabel = String(idx + 1).padStart(2, '0');
+                      const canDeleteAlbum =
+                        !showingDemoAlbums &&
+                        Boolean(user && idToken) &&
+                        (album.userUid === user?.uid || isMasterAdmin);
+                      return (
+                        <motion.article
+                          key={`${album.id}-${album.slug}`}
+                          initial={{ opacity: 0, y: 16, scale: 0.99 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          whileHover={{ y: -2 }}
+                          transition={{
+                            duration: 0.35,
+                            delay: Math.min(idx * 0.04, 0.2),
+                            ease: [0.22, 1, 0.36, 1],
+                          }}
+                          className="group relative grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-center overflow-hidden rounded-2xl border border-[#D4AF37]/25 dark:border-[#D4AF37]/22 bg-gradient-to-br from-[#FFFEFB] via-[#FCF8F0] to-[#F5EDE0] dark:from-[#151310] dark:via-[#0F0E12] dark:to-[#13100C] p-3.5 sm:p-4.5 transition-all duration-300 hover:border-[#D4AF37]/70 shadow-[0_6px_24px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_34px_rgba(0,0,0,0.45)] hover:shadow-[0_14px_38px_rgba(212,175,55,0.16)]"
+                        >
+                          {/* Subtle Brushed-Gold Top Edge Sheen & Micro Corner Filigree */}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-x-8 top-0 h-[1px] bg-gradient-to-r from-transparent via-[#E5C158]/65 to-transparent"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-2 top-2 h-2.5 w-2.5 border-l border-t border-[#D4AF37]/45"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-2 top-2 h-2.5 w-2.5 border-r border-t border-[#D4AF37]/45"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-2 bottom-2 h-2.5 w-2.5 border-l border-b border-[#D4AF37]/45"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute right-2 bottom-2 h-2.5 w-2.5 border-r border-b border-[#D4AF37]/45"
+                          />
+
+                          {/* Left: Compact (~75%) Luxury 3D Hardcover Physical Book Mockup */}
+                          <div className="lg:col-span-4 flex flex-col items-center">
+                            <div
+                              onClick={() => handleOpenAlbumViewer(album)}
+                              className="relative w-full max-w-[265px] py-1 cursor-pointer"
                             >
-                              {/* Left: 3D Hardcover Physical Book Mockup + Mini Filmstrip */}
-                              <div className="lg:col-span-5 flex flex-col items-center">
-                                <div
-                                  onClick={() => setActiveBookAlbum(album)}
-                                  className="relative w-full max-w-[360px] py-2 cursor-pointer"
-                                >
-                                  {/* Physical 3D Book with Embossed Spine + Gilded Page Stack Edge */}
-                                  <div className="album-book-3d relative aspect-[16/11] w-full rounded-r-xl rounded-l-[4px] bg-[#0B0907] shadow-[0_22px_45px_rgba(0,0,0,0.45)] flex overflow-visible">
-                                    {/* Left Hardcover Leather Spine */}
-                                    <div className="w-5 sm:w-6 shrink-0 rounded-l-[4px] bg-gradient-to-r from-[#1A140B] via-[#2F2413] to-[#0E0B07] border-r border-[#D4AF37]/45 flex flex-col items-center justify-between py-3">
-                                      <span className="h-1 w-2.5 rounded-full bg-[#D4AF37]/75" />
-                                      <span className="h-1 w-2.5 rounded-full bg-[#D4AF37]/75" />
-                                    </div>
+                              {/* Physical 3D Book with Sculpted Brass-Accented Spine + Gilded Page Stack */}
+                              <div className="album-book-3d relative aspect-[16/10.5] w-full rounded-r-lg rounded-l-[4px] bg-[#090705] shadow-[0_16px_34px_rgba(0,0,0,0.48)] flex overflow-visible">
+                                {/* Left Hardcover Leather Spine */}
+                                <div className="w-4 sm:w-4.5 shrink-0 rounded-l-[4px] bg-gradient-to-r from-[#18120A] via-[#342714] to-[#0E0B07] border-r border-[#D4AF37]/55 flex flex-col items-center justify-between py-2.5">
+                                  <span className="h-[3px] w-2 rounded-full bg-[#E5C158]/80" />
+                                  <span className="h-[3px] w-2 rounded-full bg-[#E5C158]/80" />
+                                </div>
 
-                                    {/* Book Front Cover Art */}
-                                    <div className="relative flex-1 overflow-hidden rounded-r-lg border-y border-r border-[#D4AF37]/50">
-                                      <img
-                                        src={album.coverImageUrl}
-                                        alt={album.title}
-                                        referrerPolicy="no-referrer"
-                                        className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                                      />
-                                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-black/15" />
-                                      <div className="absolute inset-2.5 rounded border border-[#D4AF37]/40 pointer-events-none" />
-                                      <div className="absolute bottom-3.5 left-4 right-4 text-left">
-                                        <p className="text-[10px] font-mono tracking-widest text-[#F3D27A] uppercase">
-                                          Edition {plateIndexLabel} · 3D Flipbook
-                                        </p>
-                                        <p className="font-editorial text-lg sm:text-xl italic font-semibold text-white truncate">
-                                          {album.title}
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    {/* Stacked Cream/Gold Paper Pages Edge on Right */}
-                                    <div
-                                      aria-hidden="true"
-                                      className="w-2.5 my-1.5 rounded-r-sm shrink-0 bg-gradient-to-r from-[#D8C59B] via-[#FAF3E3] to-[#C9B182] border-y border-r border-[#A68B53]/50 shadow-inner"
-                                    />
+                                {/* Book Front Cover Art */}
+                                <div className="relative flex-1 overflow-hidden rounded-r-md border-y border-r border-[#D4AF37]/55">
+                                  <img
+                                    src={album.coverImageUrl}
+                                    alt={album.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                                  />
+                                  <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/22 to-black/10" />
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-transparent via-white/10 to-transparent opacity-60"
+                                  />
+                                  <div className="absolute inset-2 rounded-[3px] border border-[#E5C158]/45 pointer-events-none" />
+                                  <div className="absolute bottom-2.5 left-3 right-3 text-left">
+                                    <p className="text-[9px] font-mono tracking-[0.18em] text-[#F3D27A] uppercase">
+                                      Edition {plateIndexLabel} · 3D Book
+                                    </p>
+                                    <p className="font-editorial text-base italic font-semibold text-white truncate drop-shadow">
+                                      {album.title}
+                                    </p>
                                   </div>
                                 </div>
 
-                                {/* Miniature Inner-Plates Filmstrip Preview */}
-                                {previewPlates.length > 0 && (
-                                  <div className="mt-4 flex items-center justify-center gap-2">
-                                    {previewPlates.map((plate, pIdx) => (
-                                      <button
-                                        key={`${album.slug}-plate-${pIdx}`}
-                                        type="button"
-                                        onClick={() => setActiveBookAlbum(album)}
-                                        className="h-10 w-14 overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700 hover:border-[#D4AF37] transition-all hover:-translate-y-0.5 cursor-pointer"
-                                        title={`Open plate ${pIdx + 1}`}
-                                      >
-                                        <img
-                                          src={plate.imageUrl}
-                                          alt={plate.caption}
-                                          referrerPolicy="no-referrer"
-                                          className="h-full w-full object-cover"
-                                        />
-                                      </button>
-                                    ))}
-                                    {(album.pages?.length || 0) > 3 && (
-                                      <span className="pl-1 text-xs font-mono tabular-nums text-neutral-500">
-                                        +{(album.pages?.length || 0) - 3} more
-                                      </span>
-                                    )}
-                                  </div>
+                                {/* Stacked Cream/Gold Paper Pages Edge on Right */}
+                                <div
+                                  aria-hidden="true"
+                                  className="w-2 my-1 rounded-r-sm shrink-0 bg-gradient-to-r from-[#C8B07E] via-[#FAF2DF] to-[#B79B65] border-y border-r border-[#A68B53]/55 shadow-inner"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Compact Inner-Plates Filmstrip Preview */}
+                            {previewPlates.length > 0 && (
+                              <div className="mt-2.5 flex items-center justify-center gap-1.5">
+                                {previewPlates.map((plate, pIdx) => (
+                                  <button
+                                    key={`${album.slug}-plate-${pIdx}`}
+                                    type="button"
+                                    onClick={() => handleOpenAlbumViewer(album)}
+                                    className="h-7 w-10 overflow-hidden rounded border border-[#D4AF37]/30 dark:border-neutral-700 hover:border-[#D4AF37] transition-all hover:-translate-y-0.5 cursor-pointer shadow-sm"
+                                    title={`Open plate ${pIdx + 1}`}
+                                  >
+                                    <img
+                                      src={plate.imageUrl}
+                                      alt={plate.caption}
+                                      referrerPolicy="no-referrer"
+                                      className="h-full w-full object-cover"
+                                    />
+                                  </button>
+                                ))}
+                                {(album.pages?.length || 0) > 3 && (
+                                  <span className="pl-1 text-[10px] font-mono tabular-nums text-[#996515] dark:text-[#D4AF37]/80">
+                                    +{(album.pages?.length || 0) - 3}
+                                  </span>
                                 )}
                               </div>
-
-                              {/* Right: Clean Editorial Monograph Details & Actions */}
-                              <div className="lg:col-span-7 flex flex-col justify-between gap-5">
-                                <div>
-                                  <div className="flex items-center justify-between gap-4">
-                                    <span className="font-mono text-xs tabular-nums text-[#996515] dark:text-[#D4AF37]">
-                                      {plateIndexLabel}. {album.eventDate}
-                                    </span>
-                                    <span className="text-xs font-mono tabular-nums text-neutral-500">
-                                      {album.pages?.length || 0} Plates · {album.viewCount} Views
-                                    </span>
-                                  </div>
-
-                                  <h3
-                                    onClick={() => setActiveBookAlbum(album)}
-                                    className="mt-2 font-editorial text-3xl sm:text-4xl font-semibold text-neutral-900 dark:text-white group-hover:text-[#996515] dark:group-hover:text-[#F3D27A] transition-colors cursor-pointer leading-tight"
-                                    style={{ textWrap: 'balance' }}
-                                  >
-                                    {album.title}
-                                  </h3>
-
-                                  <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed">
-                                    {album.subtitle}
-                                  </p>
-
-                                  {/* Unboxed Clean Metadata Strip (Zero Pills) */}
-                                  <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-neutral-500 border-t border-neutral-200/70 dark:border-neutral-800/80 pt-3.5">
-                                    <span>
-                                      {album.musicCustomDataUrl
-                                        ? 'Personal Event Audio Attached'
-                                        : 'Natural Page-Flip Audio'}
-                                    </span>
-                                    <span aria-hidden="true">·</span>
-                                    <span>Sky-Shot Intro Ready</span>
-                                    <span aria-hidden="true">·</span>
-                                    <span>Public QR Pass Active</span>
-                                  </div>
-                                </div>
-
-                                {/* Primary Action Bar */}
-                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveBookAlbum(album)}
-                                    className="btn-luxury-gold flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] cursor-pointer whitespace-nowrap"
-                                  >
-                                    <BookOpen className="w-4 h-4" />
-                                    <span>Open 3D Album</span>
-                                  </button>
-
-                                  <ChakriButton visible={!isChakriSpinning} onLaunch={launchChakri} />
-
-                                  <button
-                                    type="button"
-                                    onClick={() => setShareModalAlbum(album)}
-                                    className="btn-luxury-interactive flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/60 bg-[#D4AF37]/12 px-4 py-2.5 text-xs font-semibold text-[#996515] dark:text-[#F8E7B5] hover:bg-[#D4AF37]/22 cursor-pointer whitespace-nowrap"
-                                  >
-                                    <ScanLine className="w-4 h-4 text-[#D4AF37]" />
-                                    <span>Animated QR Pass</span>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => openCreateOrUpgradeModal(album)}
-                                    className="btn-luxury-interactive flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-4 py-2.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5 text-[#D4AF37]" />
-                                    <span>Edit</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </motion.article>
-                          );
-                        })}
-
-                        {/* Full-Width Editorial Create New Album Strip */}
-                        <motion.button
-                          type="button"
-                          whileHover={{ y: -3 }}
-                          whileTap={{ scale: 0.99 }}
-                          onClick={() => openCreateOrUpgradeModal()}
-                          className="flex w-full flex-col sm:flex-row items-center justify-between gap-4 rounded-3xl border border-dashed border-[#D4AF37]/55 bg-[#D4AF37]/6 hover:bg-[#D4AF37]/12 hover:border-[#D4AF37] px-7 py-6 text-left transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-center gap-4">
-                            <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#D4AF37]/20 text-[#996515] dark:text-[#D4AF37] shrink-0">
-                              <Plus className="h-6 w-6" />
-                            </div>
-                            <div>
-                              <h3 className="font-editorial text-2xl font-semibold text-neutral-900 dark:text-white">
-                                Create a New 3D Hardcover Album
-                              </h3>
-                              <p className="mt-0.5 text-xs text-neutral-500">
-                                Upload photos and studio audio to craft a shareable 3D flipbook with its own animated QR Pass.
-                              </p>
-                            </div>
+                            )}
                           </div>
-                          <span className="btn-luxury-gold rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#0A0A0C] whitespace-nowrap shrink-0">
-                            Upload Photos &rarr;
-                          </span>
-                        </motion.button>
-                      </motion.section>
-                    ) : (
-                      /* VIEW 2: MEDIA-FIRST BENTO PHOTOGRAPHY GALLERY */
-                      <motion.section
-                        key="albums-view-bento"
-                        initial={{ opacity: 0, y: 14 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-                      >
-                        {filteredAlbums.map((album, idx) => {
-                          const isFeaturedWide = idx === 0 && filteredAlbums.length > 1;
-                          return (
-                            <motion.article
-                              key={`bento-${album.slug}`}
-                              initial={{ opacity: 0, y: 18 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{
-                                duration: 0.42,
-                                delay: Math.min(idx * 0.06, 0.3),
-                                ease: [0.22, 1, 0.36, 1],
-                              }}
-                              className={`group relative overflow-hidden rounded-3xl border border-neutral-200 dark:border-neutral-800 bg-[#0B0907] min-h-[340px] flex flex-col justify-end transition-all duration-300 hover:-translate-y-1 hover:border-[#D4AF37]/75 ${
-                                isFeaturedWide ? 'md:col-span-2 min-h-[380px]' : ''
-                              }`}
-                            >
-                              <img
-                                src={album.coverImageUrl}
-                                alt={album.title}
-                                referrerPolicy="no-referrer"
-                                onClick={() => setActiveBookAlbum(album)}
-                                className="absolute inset-0 h-full w-full object-cover cursor-pointer transition-transform duration-700 group-hover:scale-105"
-                              />
-                              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
 
-                              {/* Top-Right Compact Animated QR Scanner Trigger */}
+                          {/* Right: Refined Compact Editorial Details & Elevated Action Bar */}
+                          <div className="lg:col-span-8 flex flex-col justify-between gap-3">
+                            <div>
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="font-mono text-[11px] tracking-wider tabular-nums text-[#996515] dark:text-[#E5C158] uppercase">
+                                  {plateIndexLabel} · {album.eventDate}
+                                </span>
+                                <span className="text-[11px] font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
+                                  {album.pages?.length || 0} Plates · {album.viewCount} Views
+                                </span>
+                              </div>
+
+                              <h3
+                                onClick={() => handleOpenAlbumViewer(album)}
+                                className="mt-1 font-editorial text-xl sm:text-2xl lg:text-[26px] font-semibold text-neutral-900 dark:text-[#FAF5E8] group-hover:text-[#996515] dark:group-hover:text-[#F3D27A] transition-colors cursor-pointer leading-snug tracking-tight"
+                                style={{ textWrap: 'balance' }}
+                              >
+                                {album.title}
+                              </h3>
+
+                              <p className="mt-0.5 text-xs sm:text-[13px] text-neutral-600 dark:text-neutral-400 leading-relaxed line-clamp-1">
+                                {album.subtitle}
+                              </p>
+
+                              {/* Subtle Luxury Hairline Metadata Strip */}
+                              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-neutral-500 dark:text-neutral-400 border-t border-[#D4AF37]/20 dark:border-[#D4AF37]/15 pt-2">
+                                <span className="text-[#8B6A24] dark:text-[#E5C158]/85">
+                                  {album.musicCustomDataUrl
+                                    ? 'Custom Audio Ready'
+                                    : 'Page-Flip Audio'}
+                                </span>
+                                <span aria-hidden="true" className="text-[#D4AF37]/50">·</span>
+                                <span>Full-Screen 3D Landscape</span>
+                                <span aria-hidden="true" className="text-[#D4AF37]/50">·</span>
+                                <span>Public QR Pass</span>
+                              </div>
+                            </div>
+
+                            {/* Elevated Compact Action Bar */}
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setShareModalAlbum(album);
-                                }}
-                                className="btn-luxury-interactive absolute right-4 top-4 z-10 flex items-center gap-1.5 rounded-xl border border-[#D4AF37]/70 bg-black/70 px-3 py-2 text-xs font-semibold text-[#F8E7B5] backdrop-blur-md hover:bg-[#D4AF37] hover:text-[#0A0A0C] cursor-pointer"
-                                title="Open Animated QR Pass"
+                                onClick={() => handleOpenAlbumViewer(album)}
+                                className="btn-luxury-gold flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#D4AF37] via-[#ECCD6C] to-[#C59B27] px-4 py-2 text-[11.5px] font-bold text-[#0A0A0C] shadow-[0_4px_14px_rgba(212,175,55,0.28)] cursor-pointer whitespace-nowrap"
                               >
-                                <ScanLine className="w-3.5 h-3.5" />
+                                <BookOpen className="w-3.5 h-3.5" />
+                                <span>Open 3D Album</span>
+                              </button>
+
+                              <ChakriButton compact visible={!isChakriSpinning} onLaunch={launchChakri} />
+
+                              <button
+                                type="button"
+                                onClick={() => setShareModalAlbum(album)}
+                                className="btn-luxury-interactive flex items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/55 bg-[#D4AF37]/12 px-3.5 py-2 text-[11.5px] font-semibold text-[#8A6218] dark:text-[#F8E7B5] hover:bg-[#D4AF37]/22 cursor-pointer whitespace-nowrap"
+                              >
+                                <ScanLine className="w-3.5 h-3.5 text-[#D4AF37]" />
                                 <span>QR Pass</span>
                               </button>
 
-                              {/* Bottom Editorial Overlay */}
-                              <div className="relative z-10 p-6">
-                                <p className="text-xs font-mono tabular-nums text-[#F3D27A]">
-                                  {album.eventDate} · {album.pages?.length || 0} Plates · {album.viewCount} Views
-                                </p>
-                                <h3
-                                  onClick={() => setActiveBookAlbum(album)}
-                                  className="mt-1.5 font-editorial text-3xl font-semibold text-white cursor-pointer"
+                              <button
+                                type="button"
+                                onClick={() => openCreateOrUpgradeModal(album)}
+                                className="btn-luxury-interactive flex items-center justify-center gap-1.5 rounded-lg border border-neutral-300/90 dark:border-neutral-700/85 bg-transparent px-3 py-2 text-[11.5px] font-semibold text-neutral-800 dark:text-neutral-200 hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
+                              >
+                                <Pencil className="w-3 h-3 text-[#D4AF37]" />
+                                <span>Edit</span>
+                              </button>
+
+                              {canDeleteAlbum && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteAlbumError(null);
+                                    setAlbumPendingDelete(album);
+                                  }}
+                                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-neutral-300/70 dark:border-neutral-800 bg-transparent px-2.5 py-2 text-[11.5px] font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 hover:border-neutral-500 transition-colors cursor-pointer whitespace-nowrap"
+                                  title="Delete Album"
                                 >
-                                  {album.title}
-                                </h3>
-                                <p className="mt-1 text-xs text-neutral-300 line-clamp-1">
-                                  {album.subtitle}
-                                </p>
-
-                                <div className="mt-4 flex flex-wrap items-center gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveBookAlbum(album)}
-                                    className="btn-luxury-gold flex items-center gap-1.5 rounded-xl bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] cursor-pointer whitespace-nowrap"
-                                  >
-                                    <BookOpen className="w-3.5 h-3.5" />
-                                    <span>Open 3D Book</span>
-                                  </button>
-                                  <ChakriButton compact visible={!isChakriSpinning} onLaunch={launchChakri} />
-                                  <button
-                                    type="button"
-                                    onClick={() => openCreateOrUpgradeModal(album)}
-                                    className="btn-luxury-interactive flex items-center gap-1.5 rounded-xl border border-white/25 bg-black/55 px-3.5 py-2 text-xs font-semibold text-white backdrop-blur-sm hover:border-[#D4AF37] cursor-pointer whitespace-nowrap"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5 text-[#D4AF37]" />
-                                    <span>Edit</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </motion.article>
-                          );
-                        })}
-
-                        <motion.button
-                          type="button"
-                          whileHover={{ y: -4, scale: 1.01 }}
-                          whileTap={{ scale: 0.98 }}
-                          onClick={() => openCreateOrUpgradeModal()}
-                          className="flex min-h-[340px] flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[#D4AF37]/45 bg-[#D4AF37]/5 hover:bg-[#D4AF37]/12 hover:border-[#D4AF37] p-8 text-center transition-colors cursor-pointer"
-                        >
-                          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#D4AF37]/20 text-[#996515] dark:text-[#D4AF37]">
-                            <Plus className="h-7 w-7" />
+                                  <Trash2 className="w-3 h-3 opacity-75" />
+                                  <span>Delete</span>
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <h3 className="mt-4 font-editorial text-2xl font-semibold text-neutral-900 dark:text-white">
-                            Create New 3D Album
+                        </motion.article>
+                      );
+                    })}
+
+                    {/* Compact Luxury Create New Album Strip */}
+                    <motion.button
+                      type="button"
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.99 }}
+                      onClick={() => openCreateOrUpgradeModal()}
+                      className="flex w-full flex-col sm:flex-row items-center justify-between gap-3 rounded-2xl border border-dashed border-[#D4AF37]/50 bg-gradient-to-r from-[#D4AF37]/8 via-[#D4AF37]/4 to-[#D4AF37]/8 hover:border-[#D4AF37] px-5 py-4 text-left transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#D4AF37]/20 text-[#996515] dark:text-[#D4AF37] shrink-0">
+                          <Plus className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h3 className="font-editorial text-xl font-semibold text-neutral-900 dark:text-white">
+                            Create a New 3D Hardcover Album
                           </h3>
-                          <p className="mt-1.5 text-xs text-neutral-500 max-w-xs leading-relaxed">
-                            Upload photos &amp; music to generate an instant 3D book with an animated QR Pass.
+                          <p className="text-[11.5px] text-neutral-500">
+                            Upload photos and audio to craft a shareable 3D flipbook with its own animated QR Pass.
                           </p>
-                        </motion.button>
-                      </motion.section>
-                    )}
-                  </AnimatePresence>
+                        </div>
+                      </div>
+                      <span className="btn-luxury-gold rounded-lg bg-[#D4AF37] px-4 py-2 text-[11.5px] font-semibold text-[#0A0A0C] whitespace-nowrap shrink-0">
+                        Upload Photos &rarr;
+                      </span>
+                    </motion.button>
+                  </section>
                 )}
               </div>
 
@@ -1688,31 +1706,39 @@ export default function App() {
                       Picsine — Personalized 3D Photo Album &amp; Digital Greeting Studio
                     </span>
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-neutral-600 dark:text-neutral-400">
-                    <span>Merchant: {subscription?.merchantName || 'Picsine'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Deoria, Uttar Pradesh, India</span>
-                    <span aria-hidden="true">·</span>
-                    <a
-                      href="tel:+919026977582"
-                      className="text-[#996515] dark:text-[#F3D27A] hover:underline"
-                    >
-                      +91 9026977582
-                    </a>
-                    <span aria-hidden="true">·</span>
-                    <a
-                      href="mailto:cv8715833@gmail.com"
-                      className="text-[#996515] dark:text-[#F3D27A] hover:underline"
-                    >
-                      cv8715833@gmail.com
-                    </a>
-                    <span aria-hidden="true">·</span>
-                    <a
-                      href="mailto:yashvishawakarma898@gmail.com"
-                      className="hover:text-[#996515] dark:hover:text-[#F3D27A] hover:underline"
-                    >
-                      yashvishawakarma898@gmail.com
-                    </a>
+                  <div className="flex flex-col sm:items-end gap-1.5 text-neutral-600 dark:text-neutral-400">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span>Merchant: {subscription?.merchantName || 'Picsine'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Deoria, Uttar Pradesh, India</span>
+                      <span aria-hidden="true">·</span>
+                      <a
+                        href="tel:+919026977582"
+                        className="text-[#996515] dark:text-[#F3D27A] hover:underline"
+                      >
+                        +91 9026977582
+                      </a>
+                    </div>
+                    <div className="flex flex-col sm:items-end gap-0.5 text-[11px] leading-snug">
+                      <a
+                        href="mailto:helpsenatorzoyaassistant@gmail.com"
+                        className="text-[#996515] dark:text-[#F3D27A] hover:underline break-all"
+                      >
+                        helpsenatorzoyaassistant@gmail.com
+                        <span className="ml-1.5 text-neutral-500 dark:text-neutral-400 no-underline">
+                          (For suggestions &amp; feature update ideas)
+                        </span>
+                      </a>
+                      <a
+                        href="mailto:picsine2@gmail.com"
+                        className="text-neutral-700 dark:text-neutral-300 hover:text-[#996515] dark:hover:text-[#F3D27A] hover:underline break-all"
+                      >
+                        picsine2@gmail.com
+                        <span className="ml-1.5 text-neutral-500 dark:text-neutral-400 no-underline">
+                          (Official email — message for any payment issues)
+                        </span>
+                      </a>
+                    </div>
                   </div>
                 </div>
 
@@ -1883,26 +1909,22 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Instant Animated Gold Envelope-Heart Loading Overlay when someone scans a QR code (?album=<slug>) */}
+      {/* Fast Kinetic Picsine Loading Overlay when someone scans a QR code (?album=<slug>) */}
       <AnimatePresence>
         {loadingSharedQRAlbum && !activeBookAlbum && (
           <motion.div
             key="qr-loading-overlay"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.45 } }}
-            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#000000] p-6 text-center"
+            exit={{ opacity: 0, transition: { duration: 0.35 } }}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#060608] p-6 text-center"
           >
-            <PicsineHeartEnvelopeSvg
-              mode="loader"
-              className="w-[min(74vw,340px)] h-auto overflow-visible"
+            <PicsineFastLoader
+              size="lg"
+              label="Opening Shared 3D Photo Album..."
+              sublabel="PUBLIC QR ACCESS · NO LOGIN REQUIRED"
+              showBar
             />
-            <p className="mt-4 font-editorial text-2xl italic text-[#F3E5AB]">
-              Opening Shared 3D Photo Album...
-            </p>
-            <p className="mt-1 text-xs font-mono text-[#e8cf90]/70">
-              PUBLIC QR ACCESS · NO LOGIN REQUIRED
-            </p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1959,29 +1981,28 @@ export default function App() {
             }}
             onCreateSuccess={async (savedAlbum, isEdit) => {
               if (isEdit) {
-                setAlbums((prev) => {
-                  const exists = prev.some(
-                    (a) => a.id === savedAlbum.id || a.slug === savedAlbum.slug
-                  );
-                  if (exists) {
-                    return prev.map((a) =>
-                      a.id === savedAlbum.id || a.slug === savedAlbum.slug
-                        ? savedAlbum
-                        : a
-                    );
-                  }
-                  return [savedAlbum, ...prev];
-                });
+                setAlbums((prev) =>
+                  dedupeAlbums(
+                    prev.some((a) => a.id === savedAlbum.id || a.slug === savedAlbum.slug)
+                      ? prev.map((a) =>
+                          a.id === savedAlbum.id || a.slug === savedAlbum.slug
+                            ? savedAlbum
+                            : a
+                        )
+                      : [savedAlbum, ...prev]
+                  )
+                );
               } else {
-                const updated = showingDemoAlbums ? [savedAlbum] : [savedAlbum, ...albums];
-                setAlbums(updated);
+                setAlbums((prev) =>
+                  dedupeAlbums(showingDemoAlbums ? [savedAlbum] : [savedAlbum, ...prev])
+                );
                 setShowingDemoAlbums(false);
                 setHasUnfinishedDraft(false);
               }
               await saveSingleAlbumToOfflineVault(savedAlbum);
               setShowCreateModal(false);
               setEditingAlbum(null);
-              setActiveBookAlbum(savedAlbum);
+              handleOpenAlbumViewer(savedAlbum);
             }}
           />
         )}
@@ -2010,6 +2031,15 @@ export default function App() {
             onSubscriptionActivated={(sub) => {
               setSubscription(sub);
               setShowProModal(false);
+              const value =
+                sub.planType === 'ultra_premium_180_days'
+                  ? sub.ultraPriceInr || ultraPlanPriceInr
+                  : sub.priceInr || proPlanPriceInr;
+              trackMetaPixelEvent('Purchase', {
+                value,
+                currency: 'INR',
+                content_name: sub.planLabel || sub.planType,
+              });
               if (pendingEditAfterUpgrade) {
                 setEditingAlbum(pendingEditAfterUpgrade);
                 setPendingEditAfterUpgrade(null);
@@ -2033,6 +2063,84 @@ export default function App() {
             priceInr={proPlanPriceInr}
             ultraPriceInr={ultraPlanPriceInr}
           />
+        )}
+      </AnimatePresence>
+
+      {/* Subtle Delete Album Confirmation Modal (No window.confirm) */}
+      <AnimatePresence>
+        {albumPendingDelete && (
+          <motion.div
+            key="delete-album-modal"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              if (!isDeletingAlbum) setAlbumPendingDelete(null);
+            }}
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl border border-neutral-300 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#131318] p-6 shadow-2xl space-y-4"
+            >
+              {isDeletingAlbum ? (
+                <div className="py-6 flex flex-col items-center justify-center">
+                  <PicsineFastLoader
+                    size="md"
+                    label="Removing album..."
+                    sublabel="Updating your library and offline vault"
+                    showBar
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-200/60 dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 shrink-0">
+                      <Trash2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="font-editorial text-xl font-semibold text-neutral-900 dark:text-white">
+                        Delete this album?
+                      </h3>
+                      <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400 leading-relaxed">
+                        <strong className="text-neutral-900 dark:text-neutral-200">
+                          {albumPendingDelete.title}
+                        </strong>{' '}
+                        and all of its photo plates will be permanently removed from your account and offline cache.
+                      </p>
+                    </div>
+                  </div>
+
+                  {deleteAlbumError && (
+                    <p className="rounded-lg border border-neutral-400/50 bg-neutral-200/60 dark:bg-neutral-800/60 px-3 py-2 text-xs text-neutral-700 dark:text-neutral-300">
+                      {deleteAlbumError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-neutral-200 dark:border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={() => setAlbumPendingDelete(null)}
+                      className="rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-4 py-2 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200/60 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmDeleteAlbum}
+                      className="rounded-xl border border-neutral-400 dark:border-neutral-600 bg-neutral-800 dark:bg-neutral-200 px-4 py-2 text-xs font-semibold text-white dark:text-neutral-900 hover:opacity-90 transition-opacity cursor-pointer"
+                    >
+                      Delete Album
+                    </button>
+                  </div>
+                </>
+              )}
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
 

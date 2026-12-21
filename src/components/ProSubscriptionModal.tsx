@@ -17,6 +17,7 @@ import {
   Star,
 } from 'lucide-react';
 import { AnimatedBlackGoldLogo } from './AnimatedBlackGoldLogo.tsx';
+import { PicsineFastLoader } from './PicsineFastLoader.tsx';
 import type { LegalDocTab } from './LegalComplianceModal.tsx';
 
 export type SubscriptionPlanId = 'pro_30_days' | 'ultra_premium_180_days';
@@ -648,7 +649,11 @@ export const ProSubscriptionModal: React.FC<ProSubscriptionModalProps> = ({
                   className="pointer-events-none absolute inset-y-0 w-1/3 skew-x-[-20deg] bg-gradient-to-r from-transparent via-white/60 to-transparent"
                 />
               )}
-              <ShieldCheck className="relative z-10 w-5 h-5" />
+              {isProcessing ? (
+                <PicsineFastLoader size="xs" className="relative z-10" />
+              ) : (
+                <ShieldCheck className="relative z-10 w-5 h-5" />
+              )}
               <span className="relative z-10">
                 {isProcessing
                   ? 'Opening Cashfree Secure Checkout...'

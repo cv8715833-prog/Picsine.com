@@ -1,6 +1,6 @@
 // src/db/albums.ts
 import { db } from './index.ts';
-import { users, albums, albumPages, subscriptions } from './schema.ts';
+import { users, albums, albumPages, subscriptions, appSettings } from './schema.ts';
 import { eq, desc, asc, and, gt } from 'drizzle-orm';
 import { SHOWCASE_DEMO_ALBUMS } from '../data/showcaseAlbums.ts';
 
@@ -492,16 +492,23 @@ export async function getUserAlbumsWithPages(uid: string) {
       .where(eq(albums.userUid, uid))
       .orderBy(desc(albums.createdAt));
 
-    // Exclude legacy auto-seeded demo rows so a user's vault strictly contains ONLY albums they created
-    const userCreatedAlbums = rawUserAlbums.filter(
-      (a) =>
-        !a.slug.startsWith('eternal-gaze-') &&
-        !a.slug.startsWith('noor-e-nazar-') &&
-        !a.slug.startsWith('ishq-mohabbat-') &&
-        !a.slug.startsWith('dil-ki-dhadkan-') &&
-        !a.slug.startsWith('royal-udaipur-') &&
-        !a.slug.startsWith('twilight-soiree-')
-    );
+    // Exclude legacy auto-seeded demo rows and deduplicate strictly by id & slug
+    const seenIds = new Set<number>();
+    const seenSlugs = new Set<string>();
+    const userCreatedAlbums = rawUserAlbums.filter((a) => {
+      const isLegacyDemo =
+        a.slug.startsWith('eternal-gaze-') ||
+        a.slug.startsWith('noor-e-nazar-') ||
+        a.slug.startsWith('ishq-mohabbat-') ||
+        a.slug.startsWith('dil-ki-dhadkan-') ||
+        a.slug.startsWith('royal-udaipur-') ||
+        a.slug.startsWith('twilight-soiree-');
+      if (isLegacyDemo) return false;
+      if (seenIds.has(a.id) || seenSlugs.has(a.slug)) return false;
+      seenIds.add(a.id);
+      seenSlugs.add(a.slug);
+      return true;
+    });
 
     const enriched = await Promise.all(
       userCreatedAlbums.map(async (album) => {
@@ -776,6 +783,94 @@ export async function updateExistingAlbum(input: UpdateAlbumInput) {
   }
 }
 
+export async function deleteExistingAlbum(input: {
+  albumId: number;
+  userUid: string;
+  userEmail?: string | null;
+}) {
+  try {
+    const found = await db
+      .select()
+      .from(albums)
+      .where(eq(albums.id, input.albumId))
+      .limit(1);
+
+    if (!found.length) {
+      throw new Error('NotFound: Album not found or already deleted.');
+    }
+
+    if (
+      found[0].userUid !== input.userUid &&
+      !isMasterAdminEmail(input.userEmail)
+    ) {
+      throw new Error('Unauthorized: You can only delete albums that you own.');
+    }
+
+    const deletedSlug = found[0].slug;
+    // album_pages rows cascade automatically via FK ON DELETE CASCADE
+    await db.delete(albums).where(eq(albums.id, input.albumId));
+
+    return {
+      deletedId: input.albumId,
+      deletedSlug,
+    };
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message.startsWith('Unauthorized') || error.message.startsWith('NotFound'))
+    ) {
+      throw error;
+    }
+    console.error('Database query failed in deleteExistingAlbum:', error);
+    throw new Error('Failed to delete album from cloud storage.', { cause: error });
+  }
+}
+
+// ============================================================================
+// APP SETTINGS HELPERS (Meta Ads Pixel ID stored safely in PostgreSQL)
+// ============================================================================
+const META_PIXEL_REGEX = /^\d{8,20}$/;
+
+export async function getMetaPixelId(): Promise<string> {
+  const envFallback = (process.env.META_PIXEL_ID || '').trim();
+  try {
+    const rows = await db
+      .select({ value: appSettings.value })
+      .from(appSettings)
+      .where(eq(appSettings.key, 'meta_pixel_id'))
+      .limit(1);
+    const dbVal = typeof rows[0]?.value === 'string' ? rows[0].value.trim() : '';
+    if (dbVal && META_PIXEL_REGEX.test(dbVal)) {
+      return dbVal;
+    }
+  } catch (error) {
+    console.warn('Could not read meta_pixel_id from app_settings:', error);
+  }
+  return META_PIXEL_REGEX.test(envFallback) ? envFallback : '';
+}
+
+export async function setMetaPixelId(rawPixelId: string): Promise<string> {
+  const cleaned = (rawPixelId || '').trim();
+  if (cleaned !== '' && !META_PIXEL_REGEX.test(cleaned)) {
+    throw new Error('Invalid Meta Pixel ID. Enter only 8 to 20 numeric digits (or leave empty to disable).');
+  }
+  await db
+    .insert(appSettings)
+    .values({
+      key: 'meta_pixel_id',
+      value: cleaned,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        value: cleaned,
+        updatedAt: new Date(),
+      },
+    });
+  return cleaned;
+}
+
 // ============================================================================
 // MASTER ADMIN CONTROL PANEL QUERIES (Exclusively for cv8715833@gmail.com)
 // ============================================================================
@@ -874,12 +969,14 @@ export async function getAdminSystemOverview() {
     });
 
     const cfConfig = getCashfreeServerConfig();
+    const metaPixelId = await getMetaPixelId();
 
     return {
       adminEmail: MASTER_ADMIN_EMAIL,
       merchantName: MERCHANT_DISPLAY_NAME,
       cashfreeConfigured: cfConfig.configured,
       cashfreeMode: cfConfig.mode,
+      metaPixelId,
       proPriceInr: getProPlanPriceInr(),
       ultraPriceInr: getUltraPremiumPlanPriceInr(),
       totalActiveProUsers,

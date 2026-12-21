@@ -12,8 +12,11 @@ import {
   ShieldCheck,
   KeyRound,
   IndianRupee,
+  BarChart3,
+  Save,
 } from 'lucide-react';
 import { AnimatedBlackGoldLogo } from './AnimatedBlackGoldLogo.tsx';
+import { PicsineFastLoader } from './PicsineFastLoader.tsx';
 
 interface AdminUserRecord {
   id: number;
@@ -52,6 +55,7 @@ interface AdminCashfreeOverview {
   ultraPriceInr: number;
   totalActiveProUsers: number;
   totalRevenueInr: number;
+  metaPixelId?: string;
 }
 
 interface HiddenAdminConsoleModalProps {
@@ -76,6 +80,10 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
   const [loading, setLoading] = useState(false);
   const [deletingUid, setDeletingUid] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [metaPixelInput, setMetaPixelInput] = useState('');
+  const [savedMetaPixelId, setSavedMetaPixelId] = useState('');
+  const [savingPixel, setSavingPixel] = useState(false);
+  const [pixelStatusMsg, setPixelStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -103,6 +111,9 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
       const data = await res.json();
       setUsers(data.users || []);
       setStorage(data.storage || null);
+      const resolvedPixelId = typeof data.metaPixelId === 'string' ? data.metaPixelId : '';
+      setSavedMetaPixelId(resolvedPixelId);
+      setMetaPixelInput(resolvedPixelId);
       setCashfreeStats({
         merchantName: data.merchantName || 'Picsine',
         cashfreeConfigured: Boolean(data.cashfreeConfigured),
@@ -111,6 +122,7 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
         ultraPriceInr: data.ultraPriceInr || 589,
         totalActiveProUsers: data.totalActiveProUsers || 0,
         totalRevenueInr: data.totalRevenueInr || 0,
+        metaPixelId: resolvedPixelId,
       });
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to load backend admin data.');
@@ -165,6 +177,51 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
       setErrorMsg(err.message || 'Failed to delete user.');
     } finally {
       setDeletingUid(null);
+    }
+  };
+
+  const handleSaveMetaPixel = async (clearPixel = false) => {
+    if (!idToken) return;
+    const candidate = clearPixel ? '' : metaPixelInput.trim();
+    if (candidate && !/^\d{8,20}$/.test(candidate)) {
+      setPixelStatusMsg({
+        type: 'err',
+        text: 'Please enter a valid numeric Meta Pixel ID (8 to 20 digits only).',
+      });
+      return;
+    }
+
+    setSavingPixel(true);
+    setPixelStatusMsg(null);
+    try {
+      const res = await fetch('/api/admin/settings/meta-pixel', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ metaPixelId: candidate }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || 'Could not update Meta Pixel ID.');
+      }
+      const nextId = typeof data.metaPixelId === 'string' ? data.metaPixelId : '';
+      setSavedMetaPixelId(nextId);
+      setMetaPixelInput(nextId);
+      setPixelStatusMsg({
+        type: 'ok',
+        text: nextId
+          ? `Meta Pixel ID ${nextId} saved. Tracking starts on page load for all visitors.`
+          : 'Meta Pixel ID cleared. Tracking is now disabled.',
+      });
+    } catch (err: any) {
+      setPixelStatusMsg({
+        type: 'err',
+        text: err?.message || 'Failed to save Meta Pixel ID.',
+      });
+    } finally {
+      setSavingPixel(false);
     }
   };
 
@@ -234,8 +291,12 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                   disabled={loading}
                   className="flex items-center gap-1.5 rounded-lg bg-neutral-900 dark:bg-white px-3 py-1.5 text-xs font-medium text-white dark:text-neutral-900 hover:opacity-90 transition-opacity cursor-pointer"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                  <span>Refresh Live Backend</span>
+                  {loading ? (
+                    <PicsineFastLoader size="xs" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{loading ? 'Refreshing...' : 'Refresh Live Backend'}</span>
                 </button>
               </div>
 
@@ -327,6 +388,80 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                   </div>
                 </div>
               )}
+
+              {/* Meta Ads Pixel Tracking Configuration Card */}
+              <div className="rounded-2xl border border-[#D4AF37]/35 bg-white dark:bg-[#16161C] p-5 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <BarChart3 className="w-5 h-5 text-[#D4AF37]" />
+                    <div>
+                      <h3 className="text-sm font-semibold text-neutral-900 dark:text-white">
+                        Meta Ads Pixel Setup (Instagram &amp; Facebook Conversion Tracking)
+                      </h3>
+                      <p className="text-xs text-neutral-500">
+                        Automatically fires PageView, ViewContent, InitiateCheckout, and Purchase events.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11px] font-mono font-semibold ${
+                      savedMetaPixelId
+                        ? 'border border-emerald-500/35 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        : 'border border-neutral-300 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-400'
+                    }`}
+                  >
+                    {savedMetaPixelId ? `Active · ID: ${savedMetaPixelId}` : 'Not Configured'}
+                  </span>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={metaPixelInput}
+                    onChange={(e) =>
+                      setMetaPixelInput(e.target.value.replace(/\D/g, '').slice(0, 20))
+                    }
+                    placeholder="Enter numeric Meta Pixel ID (e.g. 123456789012345)"
+                    className="flex-1 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-[#FAF8F5] dark:bg-[#111116] px-4 py-2.5 text-xs font-mono text-neutral-900 dark:text-white focus:border-[#D4AF37] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingPixel}
+                    onClick={() => handleSaveMetaPixel(false)}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 py-2.5 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e3be42] disabled:opacity-55 cursor-pointer shrink-0"
+                  >
+                    {savingPixel ? <PicsineFastLoader size="xs" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>{savingPixel ? 'Saving...' : 'Save Pixel ID'}</span>
+                  </button>
+                  {savedMetaPixelId && (
+                    <button
+                      type="button"
+                      disabled={savingPixel}
+                      onClick={() => handleSaveMetaPixel(true)}
+                      className="inline-flex items-center justify-center rounded-xl border border-neutral-300 dark:border-neutral-700 bg-transparent px-4 py-2.5 text-xs font-medium text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-200 hover:border-neutral-500 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {pixelStatusMsg && (
+                  <p
+                    className={`rounded-xl border px-3.5 py-2 text-xs ${
+                      pixelStatusMsg.type === 'ok'
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-red-500/35 bg-red-500/10 text-red-600 dark:text-red-300'
+                    }`}
+                  >
+                    {pixelStatusMsg.text}
+                  </p>
+                )}
+
+                <p className="text-[11px] text-neutral-500 leading-relaxed">
+                  Paste your 8–20 digit numeric Pixel ID from Meta Events Manager (Data Sources &rarr; Datasets). You can also set the optional <code className="font-mono text-[#996515] dark:text-[#D4AF37]">META_PIXEL_ID</code> environment variable in Secrets as a fallback.
+                </p>
+              </div>
 
               {/* Cloud SQL Backend Storage & Capacity Gauge */}
               {storage && (
@@ -428,7 +563,13 @@ export const HiddenAdminConsoleModal: React.FC<HiddenAdminConsoleModalProps> = (
                       {users.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-8 text-center text-neutral-500">
-                            {loading ? 'Loading backend users...' : 'No users found in database.'}
+                            {loading ? (
+                              <div className="flex flex-col items-center justify-center gap-2">
+                                <PicsineFastLoader size="sm" label="Loading backend users..." />
+                              </div>
+                            ) : (
+                              'No users found in database.'
+                            )}
                           </td>
                         </tr>
                       ) : (

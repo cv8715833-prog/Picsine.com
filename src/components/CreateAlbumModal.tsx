@@ -7,21 +7,25 @@ import {
   Video,
   CheckCircle2,
   Trash2,
-  ArrowLeft,
-  ArrowRight,
+  ArrowUp,
+  ArrowDown,
   Sparkles,
   Crown,
   RotateCcw,
   RotateCw,
   VolumeX,
   GripVertical,
-  Zap,
   HardDriveDownload,
   Plus,
   Image as ImageIcon,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
 } from 'lucide-react';
 import { AlbumRecord } from '../types.ts';
 import { AnimatedBlackGoldLogo } from './AnimatedBlackGoldLogo.tsx';
+import { PicsineFastLoader } from './PicsineFastLoader.tsx';
+import { getQRDisplayIdentity } from './LuxuryQRScannerCard.tsx';
 import {
   UploadedMediaDraftItem,
   saveAlbumCreationDraft,
@@ -132,10 +136,44 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const [photoCardZooms, setPhotoCardZooms] = useState<Record<string, number>>({});
+  const [lightboxPhotoIndex, setLightboxPhotoIndex] = useState<number | null>(null);
+  const [lightboxZoom, setLightboxZoom] = useState<number>(1);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [savePhaseLabel, setSavePhaseLabel] = useState('Saving Your 3D Album...');
+  const [saveProgress, setSaveProgress] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const adjustPhotoZoom = (photoId: string, delta: number) => {
+    setPhotoCardZooms((prev) => {
+      const current = prev[photoId] ?? 1;
+      const next = Math.round(Math.min(2.4, Math.max(0.75, current + delta)) * 100) / 100;
+      return { ...prev, [photoId]: next };
+    });
+  };
+
+  const handleTouchDragMove = (e: React.TouchEvent) => {
+    if (draggedIndex === null || e.touches.length === 0) return;
+    const touch = e.touches[0];
+    const el = document.elementFromPoint(touch.clientX, touch.clientY);
+    const card = el?.closest?.('[data-photo-idx]') as HTMLElement | null;
+    if (card) {
+      const targetIdx = Number(card.dataset.photoIdx);
+      if (Number.isInteger(targetIdx) && targetIdx !== dragOverIndex) {
+        setDragOverIndex(targetIdx);
+      }
+    }
+  };
+
+  const handleTouchDragEnd = () => {
+    if (draggedIndex !== null && dragOverIndex !== null && draggedIndex !== dragOverIndex) {
+      movePhotoToPosition(draggedIndex, dragOverIndex);
+    }
+    setDraggedIndex(null);
+    setDragOverIndex(null);
+  };
 
   // 1. Automatically restore any unfinished album draft when opening in Create mode
   useEffect(() => {
@@ -454,6 +492,26 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
     }
 
     setIsSubmitting(true);
+    setSaveProgress(2);
+    setSavePhaseLabel(
+      musicCustomDataUrl
+        ? 'Uploading Photos & Personal Audio Securely...'
+        : 'Uploading Your HD Photos Securely...'
+    );
+
+    // Gentle, steady ramp from 0% up to 75% (dheere-dheere)
+    let currentPct = 2;
+    const progressTimer = window.setInterval(() => {
+      if (currentPct < 75) {
+        currentPct = Math.min(75, currentPct + 2);
+        setSaveProgress(currentPct);
+        if (currentPct >= 45) {
+          setSavePhaseLabel('Building Your 3D Flipbook & QR Pass...');
+        }
+      }
+    }, 280);
+
+    let keepOverlayForOpen = false;
     try {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
@@ -480,9 +538,19 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.album) {
+        window.clearInterval(progressTimer);
         if (!isEditMode) {
           await clearAlbumCreationDraft(draftUserKey);
         }
+        // Race rapidly past 75% straight to 100% (bilkul fast!)
+        keepOverlayForOpen = true;
+        setSavePhaseLabel('Ready! Opening Your 3D Album...');
+        if (currentPct < 75) {
+          setSaveProgress(75);
+          await new Promise((resolve) => window.setTimeout(resolve, 60));
+        }
+        setSaveProgress(100);
+        await new Promise((resolve) => window.setTimeout(resolve, 160));
         onCreateSuccess(data.album, isEditMode);
       } else if (
         res.status === 401 ||
@@ -504,7 +572,11 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
         'Cloud verification required to create or edit albums. Please check your internet connection and Picsine Ultra Plan status.'
       );
     } finally {
-      setIsSubmitting(false);
+      window.clearInterval(progressTimer);
+      if (!keepOverlayForOpen) {
+        setSaveProgress(0);
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -528,45 +600,66 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
         )
       : 0;
 
+  const qrPreviewIdentity = getQRDisplayIdentity({
+    title: title || '',
+    subtitle: subtitle || '',
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/80 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/88 p-2 sm:p-5"
     >
       <motion.div
-        initial={{ opacity: 0, y: 24, scale: 0.96 }}
+        initial={{ opacity: 0, y: 18, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 16, scale: 0.97 }}
-        transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+        exit={{ opacity: 0, y: 14, scale: 0.97 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="relative my-4 sm:my-6 w-full max-w-4xl rounded-2xl border border-[#D4AF37]/45 bg-[#FAF8F5] dark:bg-[#121216] shadow-2xl overflow-hidden"
+        className="relative flex flex-col w-full max-w-4xl max-h-[94dvh] rounded-2xl border border-[#D4AF37]/45 bg-[#FAF8F5] dark:bg-[#121216] shadow-2xl overflow-hidden"
       >
-        {/* Sticky Top Studio Header with Cut / Close Button */}
-        <div className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5]/95 dark:bg-[#121216]/95 backdrop-blur-md px-5 py-4">
+        {/* Full-Modal Saving Wait Overlay (Blocks accidental close while uploading photos + audio) */}
+        {isSubmitting && (
+          <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#09090D]/92 backdrop-blur-sm p-6 text-center">
+            <PicsineFastLoader
+              size="lg"
+              showBar
+              progress={saveProgress}
+              label={savePhaseLabel}
+              sublabel="Please wait — do not close or cancel this window while your album and audio are being saved."
+            />
+          </div>
+        )}
+
+        {/* Fixed Top Studio Header (Never blocks smooth scrolling) */}
+        <div className="shrink-0 flex items-center justify-between gap-4 border-b border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#121216] px-4 sm:px-5 py-3.5">
           <div className="flex items-center gap-3 min-w-0">
             <AnimatedBlackGoldLogo size="xs" />
             <div className="min-w-0">
               <p className="text-xs font-medium text-[#996515] dark:text-[#D4AF37] truncate">
                 {isEditMode
                   ? `Editing Album: "${editingAlbum?.title}" · Photos on Top, Song/Video at Bottom`
-                  : 'Picsine 3D Album Designer · 100% Original Photo & Song Clarity'}
+                  : 'Picsine 3D Album Designer · Original Photo & Song Clarity'}
               </p>
-              <h2 className="font-editorial text-xl sm:text-2xl font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+              <h2 className="font-editorial text-lg sm:text-2xl font-semibold text-neutral-900 dark:text-neutral-100 truncate">
                 {isEditMode
-                  ? 'Edit 3D Album — Photos (Top) & Song/Video (Bottom)'
-                  : 'Upload Photos (Top) & Add Song or Video (Bottom)'}
+                  ? 'Edit 3D Album — Photos & Audio'
+                  : 'Upload Photos & Add Song or Video'}
               </h2>
             </div>
           </div>
 
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="flex items-center gap-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-200/60 dark:bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:bg-red-500 hover:text-white hover:border-red-500 transition-colors cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-200/60 dark:bg-neutral-800 px-3 py-1.5 text-xs font-semibold text-neutral-800 dark:text-neutral-200 hover:bg-neutral-300 dark:hover:bg-neutral-700 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
             title="Close"
           >
             <X className="w-4 h-4" />
@@ -574,7 +667,11 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-7 space-y-6">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div
+            style={{ WebkitOverflowScrolling: 'touch', contain: 'layout style' }}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5"
+          >
           {/* Auto-Restored Draft Banner */}
           {!isEditMode && restoredFromDraft && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/15 px-4 py-2.5 text-xs">
@@ -653,8 +750,8 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
             </label>
 
             {isCompressingMedia && (
-              <div className="flex items-center gap-2 rounded-xl bg-[#D4AF37]/20 px-3.5 py-2 text-xs font-medium text-[#996515] dark:text-[#F3E5AB] animate-pulse">
-                <Zap className="w-4 h-4 shrink-0" />
+              <div className="flex items-center gap-3 rounded-xl border border-[#D4AF37]/35 bg-[#D4AF37]/12 px-3.5 py-2.5 text-xs font-medium text-[#996515] dark:text-[#F3E5AB]">
+                <PicsineFastLoader size="sm" />
                 <span>{compressionStatusText || 'Processing media with zero quality loss...'}</span>
               </div>
             )}
@@ -670,9 +767,11 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                   const itemCompressedBytes =
                     photo.compressedBytes || estimateDataUrlBytes(photo.imageUrl);
 
-                  return (
+                    const cardZoom = photoCardZooms[photo.id] ?? 1;
+                    return (
                     <div
                       key={photo.id}
+                      data-photo-idx={index}
                       draggable
                       onDragStart={() => setDraggedIndex(index)}
                       onDragOver={(e) => {
@@ -692,45 +791,93 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                         setDraggedIndex(null);
                         setDragOverIndex(null);
                       }}
-                      className={`group relative flex flex-col justify-between rounded-2xl border p-3 transition-all ${
+                      style={{ contain: 'layout style' }}
+                      className={`group relative flex flex-col justify-between rounded-2xl border p-3 transition-colors ${
                         isBeingDraggedOver
-                          ? 'border-2 border-[#D4AF37] bg-[#D4AF37]/15 scale-[1.02]'
+                          ? 'border-2 border-[#D4AF37] bg-[#D4AF37]/15'
                           : isCover
                           ? 'border-2 border-[#D4AF37] bg-white dark:bg-[#1B1B22] shadow-md'
                           : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#18181F]'
                       }`}
                     >
-                      {/* Unobstructed Photo Preview with Top-Left Page Badge & Top-Right Cut (X) Button */}
+                      {/* Unobstructed Photo Preview with Top-Left Drag/Page Badge, Zoom & Top-Right Cut (X) Button */}
                       <div className="relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-neutral-950 border border-neutral-200/60 dark:border-neutral-800">
                         <img
                           src={photo.imageUrl}
                           alt={photo.caption}
-                          className={`h-full w-full object-contain transition-opacity ${
+                          loading="lazy"
+                          decoding="async"
+                          style={{ transform: `scale(${cardZoom})` }}
+                          className={`h-full w-full object-contain transition-transform duration-150 ${
                             isRotating ? 'opacity-40' : 'opacity-100'
                           }`}
                         />
 
-                        {/* Top-Left: Exact Book Page Badge */}
-                        <div className="absolute left-2 top-2 flex items-center gap-1 rounded-lg bg-black/80 border border-[#D4AF37]/60 px-2 py-0.5 text-[11px] font-mono font-semibold text-[#F3E5AB] shadow">
-                          <GripVertical className="w-3.5 h-3.5 text-[#D4AF37] cursor-grab" />
+                        {/* Top-Left: Exact Book Page Badge + Touch & Desktop Drag Handle */}
+                        <div
+                          onTouchStart={() => setDraggedIndex(index)}
+                          onTouchMove={handleTouchDragMove}
+                          onTouchEnd={handleTouchDragEnd}
+                          style={{ touchAction: 'none' }}
+                          title="Drag to move photo up or down"
+                          className="absolute left-2 top-2 flex items-center gap-1 rounded-lg bg-black/80 border border-[#D4AF37]/60 px-2 py-0.5 text-[11px] font-mono font-semibold text-[#F3E5AB] shadow cursor-grab active:cursor-grabbing"
+                        >
+                          <GripVertical className="w-3.5 h-3.5 text-[#D4AF37]" />
                           {isCover && <Crown className="w-3.5 h-3.5 text-[#D4AF37]" />}
                           <span>
                             #{index + 1} · {pageLabel}
                           </span>
                         </div>
 
-                        {/* Top-Right: Prominent CUT / REMOVE (X) Button */}
+                        {/* Top-Right: Cut / Remove (X) Button */}
                         <button
                           type="button"
                           onClick={() => handleRemovePhoto(index)}
                           title="Cut / Remove this photo"
                           aria-label={`Remove photo ${index + 1}`}
-                          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border border-white/40 bg-red-600 text-white shadow-lg hover:bg-red-700 hover:scale-110 transition-all cursor-pointer z-10"
+                          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full border border-white/30 bg-black/75 text-neutral-200 shadow-lg hover:bg-neutral-800 hover:text-white transition-all cursor-pointer z-10"
                         >
-                          <X className="w-4 h-4 stroke-[2.5]" />
+                          <X className="w-4 h-4 stroke-[2.2]" />
                         </button>
 
-                        {/* Bottom-Right: Subtle Size Pill */}
+                        {/* Bottom-Left: Inline Photo Zoom - / + / Full Preview */}
+                        <div className="absolute bottom-1.5 left-2 flex items-center gap-0.5 rounded-lg bg-black/80 border border-white/15 px-1 py-0.5">
+                          <button
+                            type="button"
+                            onClick={() => adjustPhotoZoom(photo.id, -0.2)}
+                            title="Zoom Out Photo"
+                            aria-label="Zoom out photo"
+                            className="p-0.5 text-neutral-200 hover:text-[#FFD700] cursor-pointer"
+                          >
+                            <ZoomOut className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="px-1 text-[10px] font-mono text-[#F3E5AB] tabular-nums">
+                            {Math.round(cardZoom * 100)}%
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustPhotoZoom(photo.id, 0.2)}
+                            title="Zoom In Photo"
+                            aria-label="Zoom in photo"
+                            className="p-0.5 text-neutral-200 hover:text-[#FFD700] cursor-pointer"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setLightboxPhotoIndex(index);
+                              setLightboxZoom(1);
+                            }}
+                            title="Open Full Zoom Preview"
+                            aria-label="Open full zoom preview"
+                            className="p-0.5 pl-1 border-l border-white/20 text-neutral-200 hover:text-[#FFD700] cursor-pointer"
+                          >
+                            <Maximize2 className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Bottom-Right: Subtle Size Label */}
                         <div className="absolute bottom-1.5 right-2 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-mono text-emerald-300">
                           {formatByteSize(itemCompressedBytes)}
                         </div>
@@ -797,28 +944,25 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                         />
                       </div>
 
-                      {/* Placement Controls: Move Left / Exact Page Slot Dropdown / Move Right */}
+                      {/* Placement Controls: Move Up / Exact 1A-1B Slot Dropdown / Move Down / Cut (X) */}
                       <div className="mt-2 flex items-center justify-between gap-1.5 pt-2 border-t border-neutral-200/70 dark:border-neutral-800">
                         <button
                           type="button"
                           disabled={index === 0}
                           onClick={() => movePhotoToPosition(index, index - 1)}
-                          title="Move photo one page earlier"
+                          title="Move photo up (earlier page)"
                           className="flex items-center justify-center rounded-lg border border-neutral-200 dark:border-neutral-700 px-2 py-1 text-xs text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <ArrowUp className="w-3.5 h-3.5" />
                         </button>
 
-                        <div className="flex-1 flex items-center justify-center gap-1">
-                          <span className="text-[10px] font-mono text-neutral-400">
-                            Page:
-                          </span>
+                        <div className="flex-1 flex items-center justify-center gap-1 min-w-0">
                           <select
                             value={index}
                             onChange={(e) =>
                               movePhotoToPosition(index, Number(e.target.value))
                             }
-                            className="rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2 py-1 text-[11px] font-mono font-semibold text-[#996515] dark:text-[#F3E5AB] focus:outline-none cursor-pointer"
+                            className="w-full max-w-[140px] rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-2 py-1 text-[11px] font-mono font-semibold text-[#996515] dark:text-[#F3E5AB] focus:outline-none cursor-pointer"
                           >
                             {photos.map((_, slotIdx) => (
                               <option
@@ -836,14 +980,24 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                           type="button"
                           disabled={index === photos.length - 1}
                           onClick={() => movePhotoToPosition(index, index + 1)}
-                          title="Move photo one page later"
+                          title="Move photo down (later page)"
                           className="flex items-center justify-center rounded-lg border border-neutral-200 dark:border-neutral-700 px-2 py-1 text-xs text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-30 cursor-pointer"
                         >
-                          <ArrowRight className="w-3.5 h-3.5" />
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemovePhoto(index)}
+                          title={`Cut / Remove ${pageLabel}`}
+                          aria-label={`Remove ${pageLabel}`}
+                          className="flex items-center justify-center rounded-lg border border-neutral-300/80 dark:border-neutral-700 bg-neutral-100/70 dark:bg-neutral-900 px-2 py-1 text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:border-neutral-500 transition-colors cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
-                  );
+                    );
                 })}
 
                 {/* Quick "+ Add More Photos" Card right inside the Grid */}
@@ -990,6 +1144,10 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
                 placeholder="e.g., Happy Birthday Rahul · Special Celebration (or Couple / Family Name)"
                 className="w-full rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 py-2.5 text-sm text-neutral-900 dark:text-neutral-100 focus:border-[#D4AF37] focus:outline-none"
               />
+              <p className="mt-1.5 text-[11px] font-mono text-[#996515] dark:text-[#D4AF37]">
+                Highlighted above QR code: <strong>{qrPreviewIdentity.ownerName}</strong>
+                {qrPreviewIdentity.occasionLabel ? ` · ${qrPreviewIdentity.occasionLabel}` : ''}
+              </p>
             </div>
           </div>
 
@@ -1137,33 +1295,40 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
               {errorMsg}
             </div>
           )}
+          </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-neutral-200 dark:border-neutral-800">
-            <span className="text-[11px] text-neutral-500">
+          {/* Pinned Bottom Action Footer */}
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-t border-neutral-200 dark:border-neutral-800 bg-[#FAF8F5] dark:bg-[#121216]">
+            <span className="text-[11px] text-neutral-500 hidden sm:inline">
               {isEditMode
-                ? 'Your album QR code link remains unchanged so anyone scanning it sees your updated album.'
-                : 'Auto-saved: If you close this window now, your uploaded photos and layout will resume automatically next time.'}
+                ? 'Your album QR code link stays the same after saving updates.'
+                : 'Draft auto-saved locally until you click Create.'}
             </span>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={onClose}
-                className="rounded-xl border border-neutral-300 dark:border-neutral-700 px-4 py-2.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200/50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                className="rounded-xl border border-neutral-300 dark:border-neutral-700 px-4 py-2.5 text-xs font-medium text-neutral-700 dark:text-neutral-300 hover:bg-neutral-200/50 dark:hover:bg-neutral-800 disabled:opacity-40 transition-colors cursor-pointer"
               >
-                {isEditMode ? 'Cancel' : 'Save Draft & Close'}
+                {isEditMode ? 'Cancel' : 'Save Draft'}
               </button>
               <button
                 type="submit"
                 disabled={isSubmitting || isCompressingMedia}
-                className="btn-luxury-gold flex items-center gap-2 rounded-xl bg-[#D4AF37] px-6 py-2.5 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e2be42] disabled:opacity-50 cursor-pointer"
+                className="btn-luxury-gold flex items-center gap-2 rounded-xl bg-[#D4AF37] px-5 sm:px-6 py-2.5 text-xs font-semibold text-[#0A0A0C] hover:bg-[#e2be42] disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
-                <CheckCircle2 className="w-4 h-4" />
+                {isSubmitting ? (
+                  <PicsineFastLoader size="xs" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
                 <span>
                   {isSubmitting
                     ? isEditMode
-                      ? 'Saving Updated Album...'
-                      : 'Saving Album & QR...'
+                      ? 'Saving Changes...'
+                      : 'Saving Album...'
                     : isEditMode
                     ? 'Save Album Changes'
                     : 'Create 3D Album & Generate QR'}
@@ -1172,6 +1337,63 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
             </div>
           </div>
         </form>
+
+        {/* Full-Resolution Photo Zoom Lightbox (+ / - / Reset) */}
+        {lightboxPhotoIndex !== null && photos[lightboxPhotoIndex] && (
+          <div
+            onClick={() => setLightboxPhotoIndex(null)}
+            className="fixed inset-0 z-[85] flex flex-col items-center justify-center bg-black/95 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="mb-3 flex items-center gap-2 rounded-xl border border-[#D4AF37]/45 bg-[#121216] px-3 py-2"
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.max(0.5, Math.round((z - 0.25) * 100) / 100))}
+                className="p-1.5 rounded-lg text-neutral-200 hover:bg-[#D4AF37] hover:text-black cursor-pointer"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxZoom(1)}
+                className="px-2 font-mono text-xs text-[#F3E5AB] cursor-pointer"
+                title="Reset Zoom"
+              >
+                {Math.round(lightboxZoom * 100)}%
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))}
+                className="p-1.5 rounded-lg text-neutral-200 hover:bg-[#D4AF37] hover:text-black cursor-pointer"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setLightboxPhotoIndex(null)}
+                className="ml-2 p-1.5 rounded-lg border border-white/20 text-white hover:bg-neutral-800 cursor-pointer"
+                title="Close Preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[80dvh] overflow-auto rounded-xl border border-[#D4AF37]/30 bg-black p-2"
+            >
+              <img
+                src={photos[lightboxPhotoIndex].imageUrl}
+                alt={photos[lightboxPhotoIndex].caption}
+                style={{ transform: `scale(${lightboxZoom})`, transformOrigin: 'center center' }}
+                className="max-h-[75dvh] w-auto object-contain transition-transform duration-150"
+              />
+            </div>
+          </div>
+        )}
       </motion.div>
     </motion.div>
   );

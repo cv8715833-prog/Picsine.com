@@ -99,16 +99,43 @@ export async function getOfflineVaultAlbumsForUser(userUid: string): Promise<Alb
       req.onsuccess = () => resolve(req.result || []);
       req.onerror = () => reject(req.error);
     });
-    // Strict isolation: only return albums belonging to this specific logged-in user
+    // Strict isolation: only return unique albums belonging to this specific logged-in user
     // and exclude old auto-seeded starter demo slugs
-    return all.filter(
-      (a) =>
-        a.userUid === userUid &&
-        !a.slug.startsWith('royal-udaipur-') &&
-        !a.slug.startsWith('twilight-soiree-')
-    );
+    const seenIds = new Set<number>();
+    const seenSlugs = new Set<string>();
+    return all.filter((a) => {
+      if (a.userUid !== userUid) return false;
+      if (
+        a.slug.startsWith('eternal-gaze-') ||
+        a.slug.startsWith('noor-e-nazar-') ||
+        a.slug.startsWith('ishq-mohabbat-') ||
+        a.slug.startsWith('dil-ki-dhadkan-') ||
+        a.slug.startsWith('royal-udaipur-') ||
+        a.slug.startsWith('twilight-soiree-')
+      ) {
+        return false;
+      }
+      if (seenIds.has(a.id) || seenSlugs.has(a.slug)) return false;
+      seenIds.add(a.id);
+      seenSlugs.add(a.slug);
+      return true;
+    });
   } catch {
     return [];
+  }
+}
+
+export async function deleteAlbumFromOfflineVault(slug: string): Promise<void> {
+  try {
+    const db = await openVaultDB();
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(slug);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
   }
 }
 

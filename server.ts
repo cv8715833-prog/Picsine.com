@@ -23,9 +23,12 @@ import {
   getAlbumBySlugPublic,
   createNewAlbum,
   updateExistingAlbum,
+  deleteExistingAlbum,
   addPagesToExistingAlbum,
   getAdminSystemOverview,
   deleteUserByAdmin,
+  getMetaPixelId,
+  setMetaPixelId,
 } from './src/db/albums.ts';
 
 dotenv.config();
@@ -318,6 +321,16 @@ async function startServer() {
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
+  });
+
+  // Public non-sensitive storefront config (Meta Ads Pixel numeric ID only)
+  app.get('/api/config/public', async (_req, res) => {
+    try {
+      const metaPixelId = await getMetaPixelId();
+      res.json({ metaPixelId });
+    } catch {
+      res.json({ metaPixelId: '' });
+    }
   });
 
   // Strict server-side Pro Plan / Owner exemption guard (NEVER trust client state alone)
@@ -768,6 +781,32 @@ async function startServer() {
     }
   });
 
+  // Delete an existing album — STRICTLY protected by Auth + Album Ownership (or Master Admin)
+  app.delete('/api/albums/:id', requireAuth, albumWriteRateLimiter, async (req: AuthRequest, res) => {
+    try {
+      const albumId = Number(req.params.id);
+      if (!Number.isInteger(albumId) || albumId <= 0) {
+        return res.status(400).json({ error: 'Valid album ID is required.' });
+      }
+      const uid = req.user!.uid;
+      const email = req.user!.email || '';
+      const result = await deleteExistingAlbum({
+        albumId,
+        userUid: uid,
+        userEmail: email,
+      });
+      res.json(result);
+    } catch (error: any) {
+      console.error('Error in DELETE /api/albums/:id:', error);
+      const status = error?.message?.startsWith('Unauthorized')
+        ? 403
+        : error?.message?.startsWith('NotFound')
+        ? 404
+        : 500;
+      res.status(status).json({ error: error.message || 'Failed to delete album.' });
+    }
+  });
+
   // ============================================================================
   // HIDDEN MASTER ADMIN ROUTES (Strictly verified via Firebase Token for Owner only)
   // ============================================================================
@@ -811,6 +850,18 @@ async function startServer() {
     } catch (error: any) {
       console.error('Error in DELETE /api/admin/users/:uid:', error);
       res.status(500).json({ error: error.message || 'Failed to delete user.' });
+    }
+  });
+
+  app.put('/api/admin/settings/meta-pixel', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
+    try {
+      if (!verifyMasterAdmin(req, res)) return;
+      const rawPixelId = typeof req.body?.metaPixelId === 'string' ? req.body.metaPixelId : '';
+      const savedPixelId = await setMetaPixelId(rawPixelId);
+      res.json({ metaPixelId: savedPixelId });
+    } catch (error: any) {
+      console.error('Error in PUT /api/admin/settings/meta-pixel:', error);
+      res.status(400).json({ error: error.message || 'Failed to save Meta Pixel ID.' });
     }
   });
 

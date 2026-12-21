@@ -211,7 +211,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
   const [isImmersiveFullScreen, setIsImmersiveFullScreen] = useState(true);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [forceLandscapeCSSRotate, setForceLandscapeCSSRotate] = useState(false);
-  const [rotateHintVisible, setRotateHintVisible] = useState(false);
+  const [awaitingManualRotate, setAwaitingManualRotate] = useState(false);
   // Require explicit Full-Screen confirmation on mobile/touch or non-fullscreen views
   // BEFORE Sky Shots rockets and the Movie-Brighten album launch!
   const [hasConfirmedFullScreen, setHasConfirmedFullScreen] = useState<boolean>(() => {
@@ -240,7 +240,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
       const saved = localStorage.getItem('picsine_album_zoom_v2');
       if (saved) {
         const parsed = parseFloat(saved);
-        if (!Number.isNaN(parsed) && parsed >= 0.7 && parsed <= 1.3) {
+        if (!Number.isNaN(parsed) && parsed >= 0.7 && parsed <= 1.8) {
           return parsed;
         }
       }
@@ -250,18 +250,8 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
     return 1.0;
   });
 
-  const [fitMode, setFitMode] = useState<'fill' | 'auto'>(() => {
-    try {
-      const saved = localStorage.getItem('picsine_album_fit_mode_v2');
-      if (saved === 'fill' || saved === 'auto') return saved;
-    } catch {
-      // ignore
-    }
-    return 'fill';
-  });
-
   const updateZoomScale = (nextScale: number) => {
-    const clamped = Math.round(Math.min(1.3, Math.max(0.7, nextScale)) * 100) / 100;
+    const clamped = Math.round(Math.min(1.8, Math.max(0.7, nextScale)) * 100) / 100;
     setAlbumZoomScale(clamped);
     try {
       localStorage.setItem('picsine_album_zoom_v2', String(clamped));
@@ -270,15 +260,41 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
     }
   };
 
-  const toggleFitMode = () => {
-    const next = fitMode === 'fill' ? 'auto' : 'fill';
-    setFitMode(next);
+  const resetZoomScale = () => {
     updateZoomScale(1.0);
+  };
+
+  const releaseOrientationAndFullscreen = async () => {
     try {
-      localStorage.setItem('picsine_album_fit_mode_v2', next);
+      const screenOrientation = (window.screen as unknown as {
+        orientation?: { unlock?: () => void };
+      }).orientation;
+      screenOrientation?.unlock?.();
     } catch {
       // ignore
     }
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen?.();
+      } catch {
+        // ignore
+      }
+      setIsNativeFullscreen(false);
+    }
+    setForceLandscapeCSSRotate(false);
+  };
+
+  const handleCloseViewer = () => {
+    musicEngine.stop();
+    void releaseOrientationAndFullscreen();
+    onClose();
+  };
+
+  const handleEditClick = async () => {
+    if (!onEditAlbum) return;
+    musicEngine.stop();
+    await releaseOrientationAndFullscreen();
+    onEditAlbum(album);
   };
 
   // Measure exact available stage dimensions on every phone orientation / resize
@@ -381,8 +397,11 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
       if (!portrait) {
         setHasRotatedToLandscape(true);
         setForceLandscapeCSSRotate(false);
-        setRotateHintVisible(false);
+        setAwaitingManualRotate(false);
         setIsImmersiveFullScreen(true);
+        if (document.fullscreenElement) {
+          setHasConfirmedFullScreen(true);
+        }
       }
     };
     checkOrientation();
@@ -390,6 +409,9 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
     const handleFullscreenChange = () => {
       const nativeFs = Boolean(document.fullscreenElement);
       setIsNativeFullscreen(nativeFs);
+      if (!nativeFs && window.innerHeight > window.innerWidth) {
+        setAwaitingManualRotate(false);
+      }
       if (nativeFs && window.innerWidth >= window.innerHeight) {
         setHasConfirmedFullScreen(true);
       }
@@ -406,33 +428,39 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
     };
   }, []);
 
-  // 1) Require real horizontal landscape orientation on initial open
+  // 1) Require real horizontal landscape orientation before opening the album
   const showRotateGate = !hasRotatedToLandscape;
-  // 2) After landscape rotation, ensure Full Screen is cleanly engaged BEFORE Sky Shots & Album start!
+  // 2) After landscape rotation, ensure Full Screen is cleanly engaged BEFORE Sky Shots & Album start
   const showFullScreenGate = !showRotateGate && !hasConfirmedFullScreen;
 
-  const handleConfirmAndEnterFullScreen = async (allowCSSRotate = false) => {
+  const handleConfirmAndEnterFullScreen = async () => {
     musicEngine.ensureContext();
-    await requestNativeBrowserFullscreen(true, allowCSSRotate);
-    setHasConfirmedFullScreen(true);
+    await requestNativeBrowserFullscreen(true, false);
+    if (window.innerWidth >= window.innerHeight) {
+      setHasConfirmedFullScreen(true);
+    } else {
+      setHasRotatedToLandscape(false);
+      setAwaitingManualRotate(true);
+    }
   };
 
   const handleTryEnableRotationAndLandscape = async () => {
-    const lockedToLandscape = await requestNativeBrowserFullscreen(true, false);
-    window.setTimeout(() => {
-      const nowLandscape = window.innerWidth >= window.innerHeight;
-      if (nowLandscape || lockedToLandscape) {
-        setHasRotatedToLandscape(true);
-        setForceLandscapeCSSRotate(false);
-        setRotateHintVisible(false);
-        if (document.fullscreenElement) {
-          setHasConfirmedFullScreen(true);
-        }
-      } else {
-        // Phone OS Auto-Rotate is OFF — show clear instruction to turn Auto-Rotate ON
-        setRotateHintVisible(true);
-      }
-    }, 280);
+    musicEngine.ensureContext();
+    await requestNativeBrowserFullscreen(true, false);
+    // Give the browser a brief moment to apply native screen orientation lock if supported
+    await new Promise((resolve) => window.setTimeout(resolve, 260));
+    const nowLandscape = window.innerWidth >= window.innerHeight;
+    setIsImmersiveFullScreen(true);
+    setForceLandscapeCSSRotate(false);
+    if (nowLandscape) {
+      setAwaitingManualRotate(false);
+      setHasRotatedToLandscape(true);
+      setHasConfirmedFullScreen(true);
+    } else {
+      // Stay in Full Screen on the rotate gate instead of opening an awkward portrait album
+      setAwaitingManualRotate(true);
+      setHasRotatedToLandscape(false);
+    }
   };
 
   const toggleFullScreenView = async () => {
@@ -562,9 +590,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
   const toggleMusic = () => {
     musicEngine.ensureContext();
     if (!album?.musicCustomDataUrl) {
-      if (onEditAlbum) {
-        onEditAlbum(album);
-      }
+      handleEditClick();
       return;
     }
 
@@ -750,7 +776,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
       if (showRotateGate || showFullScreenGate) return;
       if (e.key === 'ArrowRight') turnNextLeaf();
       if (e.key === 'ArrowLeft') turnPrevLeaf();
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleCloseViewer();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -1117,18 +1143,9 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
       // Keep natural luxury spread proportions when phone is held upright after landscape view
       baseW = availW * 0.97;
       baseH = Math.min(availH * 0.84, baseW * 0.72);
-    } else if (fitMode === 'fill') {
+    } else {
       baseW = availW * (isImmersiveFullScreen ? 0.994 : 0.97);
       baseH = availH * (isImmersiveFullScreen ? 0.99 : 0.96);
-    } else {
-      const youtubeAspect = 16 / 9;
-      if (availW / availH > youtubeAspect) {
-        baseH = availH * 0.99;
-        baseW = Math.min(availW * 0.994, baseH * youtubeAspect);
-      } else {
-        baseW = availW * 0.994;
-        baseH = Math.min(availH * 0.99, baseW / youtubeAspect);
-      }
     }
 
     return {
@@ -1138,7 +1155,6 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
   }, [
     stageSize,
     isImmersiveFullScreen,
-    fitMode,
     albumZoomScale,
     isPortraitViewport,
     forceLandscapeCSSRotate,
@@ -1169,7 +1185,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
       {/* Ambient Luxury Table Vignette & Warm Imperial Gold Halo */}
       <div className="pointer-events-none absolute inset-0 bg-radial from-[#33220A]/45 via-[#0B0806]/90 to-[#040302]" />
 
-      {/* 1. STRICT PORTRAIT ROTATE GATE (Waits until phone actually rotates to Landscape!) */}
+      {/* 1. PORTRAIT ROTATE GATE (Auto-Rotate & Full Screen with seamless fallback) */}
       <AnimatePresence>
         {showRotateGate && (
           <motion.div
@@ -1181,9 +1197,10 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
             <div className="pointer-events-none absolute inset-0 bg-radial from-[#D4AF37]/16 via-transparent to-transparent" />
 
             <button
+              type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onClose();
+                handleCloseViewer();
               }}
               className="btn-luxury-interactive absolute right-5 top-5 flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/5 px-3.5 py-2 text-xs text-neutral-300 hover:bg-white/10 cursor-pointer"
             >
@@ -1211,61 +1228,43 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
               </div>
 
               <p className="text-[11px] font-mono tracking-[0.22em] text-[#D4AF37] uppercase">
-                PHONE AUTO-ROTATE REQUIRED
+                {awaitingManualRotate ? 'FULL SCREEN ACTIVE • ROTATE PHONE' : 'CINEMA 3D LANDSCAPE VIEW'}
               </p>
               <h2 className="mt-2 font-editorial text-3xl sm:text-4xl font-semibold text-white">
-                Turn On Phone Rotation &amp; Tilt Sideways
+                {awaitingManualRotate ? 'Please Rotate Your Phone' : 'Open Full-Screen 3D Album'}
               </h2>
-              <p className="mt-2 text-xs sm:text-sm text-neutral-300 leading-relaxed">
-                Apne phone ka <strong className="text-[#F3E5AB]">Auto-Rotate ON</strong> karke phone ko horizontal (aada) ghumayein taaki{' '}
-                <span className="text-[#F3E5AB] italic font-editorial text-base">{album.title}</span>{' '}
-                sidha khulne ke bajay full-screen 3D landscape view me khule.
+              <p className="mt-2 text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-xs sm:max-w-sm">
+                {awaitingManualRotate ? (
+                  <>
+                    Please turn your phone sideways for a better full-screen experience with{' '}
+                    <span className="text-[#F3E5AB] italic font-editorial text-base">{album.title}</span>.
+                    It will open automatically as soon as you rotate.
+                  </>
+                ) : (
+                  <>
+                    Tap below to enter full screen and auto-rotate for{' '}
+                    <span className="text-[#F3E5AB] italic font-editorial text-base">{album.title}</span>{' '}
+                    — if your phone stays upright, you&apos;ll be asked to rotate it for a better view.
+                  </>
+                )}
               </p>
 
-              {rotateHintVisible && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="mt-4 w-full rounded-2xl border border-amber-400/45 bg-amber-500/12 px-4 py-3 text-left text-xs text-amber-200 leading-relaxed"
-                >
-                  <p className="font-semibold text-[#FFD700]">
-                    Phone ka Auto-Rotate abhi band (OFF) hai:
-                  </p>
-                  <p className="mt-1 text-neutral-200">
-                    1) Upar se phone ka Notification Panel niche swipe karein aur <strong>Auto-Rotate</strong> ON karke phone ko sideways ghumayein.
-                  </p>
-                </motion.div>
-              )}
-
-              <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3 w-full">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.95 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleTryEnableRotationAndLandscape();
-                  }}
-                  className="btn-luxury-gold inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3D27A] to-[#C59B27] px-5 py-2.5 text-xs font-bold text-[#0A0A0C] shadow-[0_0_25px_rgba(212,175,55,0.4)] cursor-pointer w-full sm:w-auto"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Auto-Rotate &amp; Full Screen</span>
-                </motion.button>
-
-                {rotateHintVisible && (
-                  <button
+              {!awaitingManualRotate && (
+                <div className="mt-6 flex items-center justify-center w-full">
+                  <motion.button
                     type="button"
+                    whileTap={{ scale: 0.95 }}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setForceLandscapeCSSRotate(true);
-                      setHasRotatedToLandscape(true);
-                      handleConfirmAndEnterFullScreen(true);
+                      handleTryEnableRotationAndLandscape();
                     }}
-                    className="btn-luxury-interactive inline-flex items-center justify-center gap-2 rounded-xl border border-[#D4AF37]/55 bg-[#D4AF37]/12 px-4 py-2.5 text-xs font-medium text-[#F3E5AB] hover:bg-[#D4AF37] hover:text-[#0A0A0C] cursor-pointer w-full sm:w-auto"
+                    className="btn-luxury-gold inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D4AF37] via-[#F3D27A] to-[#C59B27] px-6 py-3 text-xs sm:text-sm font-bold text-[#0A0A0C] shadow-[0_0_28px_rgba(212,175,55,0.42)] cursor-pointer w-full sm:w-auto"
                   >
-                    <span>Force Landscape View</span>
-                  </button>
-                )}
-              </div>
+                    <Maximize2 className="w-4 h-4" />
+                    <span>Auto-Rotate &amp; Full Screen</span>
+                  </motion.button>
+                </div>
+              )}
             </div>
           </motion.div>
         )}
@@ -1313,7 +1312,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onClose();
+                handleCloseViewer();
               }}
               className="btn-luxury-interactive absolute right-4 top-4 z-20 flex items-center gap-1 rounded-lg border border-white/20 bg-black/75 px-3 py-1.5 text-xs text-neutral-200 hover:bg-white/15 cursor-pointer"
             >
@@ -1343,12 +1342,12 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
                 FULL SCREEN READY
               </p>
               <h2 className="mt-1 font-editorial text-2xl sm:text-3xl font-semibold text-white leading-tight">
-                Full Screen Start Karein
+                Launch Full Screen
               </h2>
               <p className="mt-1.5 text-xs sm:text-sm text-neutral-300 leading-relaxed max-w-sm">
-                Full Screen on hote hi <span className="text-[#FFD700] font-semibold">Royal Sky Shots</span> aur{' '}
+                Once full screen starts, <span className="text-[#FFD700] font-semibold">Royal Sky Shots</span> and{' '}
                 <span className="text-[#F3E5AB] italic font-editorial text-sm sm:text-base">{album.title}</span>{' '}
-                smooth cinema screen ki tarah shuru ho jayega.
+                will begin like a smooth cinema screen.
               </p>
 
               <motion.button
@@ -1357,7 +1356,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
                 whileTap={{ scale: 0.94 }}
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleConfirmAndEnterFullScreen(isPortraitViewport);
+                  handleConfirmAndEnterFullScreen();
                 }}
                 className="relative overflow-hidden mt-4 inline-flex items-center justify-center gap-2.5 rounded-xl border border-[#FFE57F] bg-gradient-to-r from-[#D4AF37] via-[#F7DC79] to-[#C59B27] px-6 py-3 text-xs sm:text-sm font-bold text-[#0A0A0C] shadow-[0_0_32px_rgba(255,215,0,0.48)] cursor-pointer"
               >
@@ -1512,51 +1511,54 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
           </span>
         </button>
 
-        {/* Interactive Phone Album Size Adjuster (- / Fit / +) */}
+        {/* Interactive Photo Book Zoom Adjuster (- / 100% Reset / +) */}
         <div className="flex items-center rounded-lg border border-[#D4AF37]/55 bg-black/70 backdrop-blur-md p-0.5 shadow-lg shrink-0">
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
-              updateZoomScale(albumZoomScale - 0.05);
+              updateZoomScale(albumZoomScale - 0.1);
             }}
             className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded text-[#F3E5AB] hover:bg-[#D4AF37] hover:text-black transition-colors cursor-pointer"
-            title="Decrease Album Size"
+            title="Zoom Out Album"
+            aria-label="Zoom out album"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
-              toggleFitMode();
+              resetZoomScale();
             }}
-            className="px-1.5 sm:px-2 py-0.5 text-[10px] font-mono font-semibold text-[#E5C158] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
-            title="Tap to switch between Full-Screen Fill and 16:9 Fit"
+            className="px-1.5 sm:px-2 py-0.5 text-[10px] font-mono font-semibold text-[#E5C158] hover:text-white transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+            title="Tap to reset zoom to 100%"
           >
             {Math.round(albumZoomScale * 100)}%
-            <span className="hidden md:inline">
-              {' '}· {fitMode === 'fill' ? 'Full Screen' : '16:9 Fit'}
-            </span>
           </button>
 
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
-              updateZoomScale(albumZoomScale + 0.05);
+              updateZoomScale(albumZoomScale + 0.1);
             }}
             className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded text-[#F3E5AB] hover:bg-[#D4AF37] hover:text-black transition-colors cursor-pointer"
-            title="Increase Album Size"
+            title="Zoom In Album"
+            aria-label="Zoom in album"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Quick Edit Album Button */}
+        {/* Quick Edit Album Button — Exits fullscreen first and opens Edit Studio immediately */}
         {onEditAlbum && (
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onEditAlbum(album);
+              handleEditClick();
             }}
             className="flex h-7 sm:h-7.5 px-2 sm:px-2.5 items-center justify-center gap-1 rounded-lg border border-[#D4AF37]/65 bg-black/70 backdrop-blur-md text-[#F3E5AB] shadow-lg hover:bg-[#D4AF37] hover:text-[#0A0A0C] transition-colors cursor-pointer shrink-0"
             title="Edit Album Photos, Rotate Cover or Change Music"
@@ -1645,7 +1647,7 @@ export const BookFlipViewer3D: React.FC<BookFlipViewer3DProps> = ({
         <button
           onClick={(e) => {
             e.stopPropagation();
-            onClose();
+            handleCloseViewer();
           }}
           className="flex h-7 w-7 sm:h-7.5 sm:w-7.5 items-center justify-center rounded-lg border border-white/25 bg-black/70 backdrop-blur-md text-white shadow-lg hover:bg-white/20 transition-colors cursor-pointer shrink-0"
           title="Close Album"

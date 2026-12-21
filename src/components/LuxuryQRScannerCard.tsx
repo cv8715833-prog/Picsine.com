@@ -132,6 +132,98 @@ export const QR_SCANNER_STYLE_LIST: QRScannerThemeConfig[] = [
   QR_SCANNER_THEMES['rose-crimson'],
 ];
 
+export interface QRDisplayIdentity {
+  ownerName: string;
+  isBrandFallback: boolean;
+  occasionLabel: string;
+  detailsLine: string;
+}
+
+const GENERIC_ALBUM_STRINGS = new Set([
+  '',
+  'our golden memories',
+  'curated 3d memory book',
+  'picsine 3d heirloom chronicle',
+  'royal celebration chronicle',
+  'picsine',
+  'untitled album',
+  'my album',
+  'new album',
+  '3d photo album',
+]);
+
+function normalizeText(val?: string | null): string {
+  return (val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function isGenericAlbumText(val?: string | null): boolean {
+  const norm = normalizeText(val);
+  if (!norm) return true;
+  return GENERIC_ALBUM_STRINGS.has(norm);
+}
+
+function detectOccasionLabel(title: string, subtitle: string): string {
+  const parts = subtitle
+    .split('·')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2 && !isGenericAlbumText(parts[1])) {
+    return parts[1];
+  }
+  const combined = `${title} ${subtitle}`.toLowerCase();
+  if (combined.includes('pre-wedding') || combined.includes('prewedding')) return 'Pre-Wedding Chronicle';
+  if (combined.includes('wedding') || combined.includes('shaadi') || combined.includes('vivah')) return 'Wedding Edition';
+  if (combined.includes('anniversary')) return 'Anniversary Edition';
+  if (combined.includes('engagement') || combined.includes('ring ceremony')) return 'Engagement Edition';
+  if (combined.includes('birthday') || combined.includes('bday')) return 'Birthday Celebration';
+  if (combined.includes('baby') || combined.includes('maternity') || combined.includes('newborn')) return 'Baby Celebration';
+  if (combined.includes('saree') || combined.includes('ethnic') || combined.includes('lehenga')) return 'Ethnic Portrait Edition';
+  if (combined.includes('travel') || combined.includes('trip') || combined.includes('honeymoon')) return 'Travel Chronicle';
+  if (combined.includes('family')) return 'Family Heirloom';
+  if (combined.includes('farewell') || combined.includes('college')) return 'Memory Chronicle';
+  if (combined.includes('love') || combined.includes('couple') || combined.includes('romance')) return 'Couple Love Story';
+  return '3D Heirloom Edition';
+}
+
+export function getQRDisplayIdentity(
+  album: Pick<AlbumRecord, 'title' | 'subtitle'> &
+    Partial<Pick<AlbumRecord, 'eventDate' | 'pages'>>
+): QRDisplayIdentity {
+  const safeTitle = (album.title || '').trim();
+  const safeSubtitle = (album.subtitle || '').trim();
+
+  const subtitleFirst = safeSubtitle.split('·')[0]?.trim() || '';
+  const titleFirst = safeTitle.split('·')[0]?.trim() || '';
+
+  let ownerName = 'PICSINE';
+  let isBrandFallback = true;
+
+  if (!isGenericAlbumText(subtitleFirst)) {
+    ownerName = subtitleFirst;
+    isBrandFallback = false;
+  } else if (!isGenericAlbumText(titleFirst)) {
+    ownerName = titleFirst;
+    isBrandFallback = false;
+  }
+
+  const occasionLabel = detectOccasionLabel(safeTitle, safeSubtitle);
+  const platesCount = album.pages?.length;
+  const detailParts: string[] = [];
+  if (album.eventDate && album.eventDate.trim()) detailParts.push(album.eventDate.trim());
+  if (typeof platesCount === 'number' && platesCount > 0) {
+    detailParts.push(`${platesCount} ${platesCount === 1 ? 'Plate' : 'Plates'}`);
+  }
+  const detailsLine =
+    detailParts.length > 0 ? `${occasionLabel} · ${detailParts.join(' · ')}` : occasionLabel;
+
+  return {
+    ownerName,
+    isBrandFallback,
+    occasionLabel,
+    detailsLine,
+  };
+}
+
 /**
  * Generates and downloads a high-resolution styled luxury Picsine QR Pass PNG card
  * matching whichever QR Scanner Style the user selected.
@@ -145,9 +237,10 @@ export function downloadStyledQRPass(
   if (!qrCanvas) return;
 
   const theme = QR_SCANNER_THEMES[styleId] || QR_SCANNER_THEMES['royal-gold'];
+  const identity = getQRDisplayIdentity(album);
   const exportCanvas = document.createElement('canvas');
   exportCanvas.width = 760;
-  exportCanvas.height = 980;
+  exportCanvas.height = 1040;
   const ctx = exportCanvas.getContext('2d');
   if (!ctx) return;
 
@@ -170,26 +263,57 @@ export function downloadStyledQRPass(
   ctx.globalAlpha = 1;
 
   // Brand wordmark at top
-  ctx.fillStyle = theme.exportBorder;
-  ctx.font = '600 22px Georgia, serif';
+  ctx.fillStyle = theme.exportSubtext;
+  ctx.font = '600 18px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('P I C S I N E   3 D   A L B U M   P A S S', exportCanvas.width / 2, 92);
+  ctx.fillText(
+    identity.isBrandFallback ? '3 D   H E I R L O O M   A L B U M   P A S S' : 'P I C S I N E   ·   3 D   A L B U M   P A S S',
+    exportCanvas.width / 2,
+    86
+  );
 
-  // Album title & subtitle
+  // Highlighted Owner / Recipient Name (or PICSINE brand highlight) directly ABOVE the QR box
+  ctx.fillStyle = theme.exportBorder;
+  ctx.font = identity.isBrandFallback
+    ? 'bold 54px Georgia, serif'
+    : 'italic 700 48px Georgia, serif';
+  const safeOwner =
+    identity.ownerName.length > 26 ? `${identity.ownerName.slice(0, 25)}…` : identity.ownerName;
+  ctx.fillText(
+    identity.isBrandFallback ? safeOwner.split('').join(' ') : safeOwner,
+    exportCanvas.width / 2,
+    146
+  );
+
+  // Decorative hairline rule under owner name
+  ctx.strokeStyle = theme.exportBorder;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(220, 166);
+  ctx.lineTo(exportCanvas.width - 220, 166);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Album Title & Details (occasion, date, plate count)
   ctx.fillStyle = theme.exportText;
-  ctx.font = 'italic 600 44px Georgia, serif';
-  const safeTitle = album.title.length > 28 ? `${album.title.slice(0, 27)}…` : album.title;
-  ctx.fillText(safeTitle, exportCanvas.width / 2, 160);
+  ctx.font = '600 28px Georgia, serif';
+  const rawTitle = (album.title || '3D Photo Album').trim();
+  const safeTitle = rawTitle.length > 34 ? `${rawTitle.slice(0, 33)}…` : rawTitle;
+  ctx.fillText(safeTitle, exportCanvas.width / 2, 206);
 
   ctx.fillStyle = theme.exportSubtext;
-  ctx.font = '400 20px sans-serif';
-  const safeSub = `${album.subtitle.slice(0, 40)}  ·  ${album.eventDate}`;
-  ctx.fillText(safeSub, exportCanvas.width / 2, 202);
+  ctx.font = '500 19px sans-serif';
+  const safeDetails =
+    identity.detailsLine.length > 52
+      ? `${identity.detailsLine.slice(0, 51)}…`
+      : identity.detailsLine;
+  ctx.fillText(safeDetails, exportCanvas.width / 2, 240);
 
   // Crisp QR plate with viewfinder brackets
-  const boxSize = 470;
+  const boxSize = 460;
   const boxX = (exportCanvas.width - boxSize) / 2;
-  const boxY = 250;
+  const boxY = 286;
 
   ctx.fillStyle = theme.qrBg;
   ctx.fillRect(boxX, boxY, boxSize, boxSize);
@@ -219,19 +343,19 @@ export function downloadStyledQRPass(
   // Bottom Scan Invitation Copy
   ctx.fillStyle = theme.exportText;
   ctx.font = 'italic 500 28px Georgia, serif';
-  ctx.fillText('Scan with any phone camera to open 3D Book', exportCanvas.width / 2, 792);
+  ctx.fillText('Scan with any phone camera to open 3D Book', exportCanvas.width / 2, 822);
 
   ctx.fillStyle = theme.exportSubtext;
   ctx.font = '500 18px monospace';
   ctx.fillText(
     `${album.pages?.length || 0} Photo Plates  ·  Instant Public Access  ·  No Login Required`,
     exportCanvas.width / 2,
-    840
+    870
   );
 
   ctx.fillStyle = theme.exportBorder;
   ctx.font = '500 16px monospace';
-  ctx.fillText(`Album ID: ${album.slug}`, exportCanvas.width / 2, 898);
+  ctx.fillText(`Album ID: ${album.slug}`, exportCanvas.width / 2, 932);
 
   const link = document.createElement('a');
   link.download = `${album.slug}-picsine-qr-pass.png`;
@@ -251,9 +375,9 @@ interface LuxuryQRScannerCardProps {
 
 /**
  * Animated Luxury QR Scanner Pass Frame:
- * - Animated 4-corner optical viewfinder brackets
- * - Continuous smooth sweeping scan laser beam with glow
- * - Ambient breathing halo matching selected style
+ * - Highlighted owner/recipient name (or PICSINE brand highlight) directly above the QR code
+ * - Album details (occasion, event date, photo plate count)
+ * - Animated 4-corner optical viewfinder brackets & continuous sweeping laser beam
  * - Crisp high error-correction (Level H) scannable QR code
  */
 export const LuxuryQRScannerCard: React.FC<LuxuryQRScannerCardProps> = ({
@@ -266,6 +390,7 @@ export const LuxuryQRScannerCard: React.FC<LuxuryQRScannerCardProps> = ({
   onClick,
 }) => {
   const theme = QR_SCANNER_THEMES[styleId] || QR_SCANNER_THEMES['royal-gold'];
+  const identity = getQRDisplayIdentity(album);
 
   return (
     <motion.div
@@ -284,25 +409,44 @@ export const LuxuryQRScannerCard: React.FC<LuxuryQRScannerCardProps> = ({
         style={{ background: theme.haloColor }}
       />
 
-      {/* Top Album Strip Inside the Pass */}
-      <div className="relative z-10 flex items-center gap-3 pb-3.5 border-b border-current/10">
-        <div className="h-10 w-13 rounded-lg overflow-hidden border border-[#D4AF37]/45 shrink-0 bg-black/40">
-          <img
-            src={album.coverImageUrl}
-            alt={album.title}
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover"
-          />
+      {/* Highlighted Owner / Recipient Identity Banner Directly ABOVE the QR Code */}
+      <div className="relative z-10 flex flex-col items-center text-center pb-3.5 border-b border-current/15">
+        <div className="flex w-full items-center justify-between gap-2 mb-2.5">
+          <div className="h-8 w-10 rounded-md overflow-hidden border border-[#D4AF37]/45 shrink-0 bg-black/40">
+            <img
+              src={album.coverImageUrl}
+              alt={album.title}
+              referrerPolicy="no-referrer"
+              className="h-full w-full object-cover"
+            />
+          </div>
+          <span className={`text-[10px] font-mono uppercase tracking-[0.2em] ${theme.mutedColor}`}>
+            {identity.isBrandFallback ? 'Official 3D Album Pass' : 'Picsine Album Pass'}
+          </span>
+          <AnimatedBlackGoldLogo size="xs" />
         </div>
-        <div className="min-w-0 text-left flex-1">
-          <p className={`font-editorial ${compact ? 'text-base' : 'text-lg'} font-semibold leading-tight truncate ${theme.titleColor}`}>
+
+        {/* Primary Highlighted Owner Name OR PICSINE Brand Highlight */}
+        <p
+          className={`font-editorial leading-tight break-words max-w-full ${
+            identity.isBrandFallback
+              ? `${compact ? 'text-2xl' : 'text-3xl'} font-bold tracking-[0.22em] not-italic`
+              : `${compact ? 'text-xl' : 'text-2xl sm:text-[26px]'} font-bold italic`
+          }`}
+          style={{ color: theme.accentColor }}
+        >
+          {identity.ownerName}
+        </p>
+
+        {/* Album Title & Key Related Details */}
+        {album.title && normalizeText(album.title) !== normalizeText(identity.ownerName) && (
+          <p className={`mt-1 text-xs sm:text-sm font-semibold leading-snug max-w-full truncate ${theme.titleColor}`}>
             {album.title}
           </p>
-          <p className={`text-[11px] font-mono tabular-nums truncate mt-0.5 ${theme.mutedColor}`}>
-            {album.pages?.length || 0} Plates · {album.eventDate}
-          </p>
-        </div>
-        <AnimatedBlackGoldLogo size="xs" />
+        )}
+        <p className={`mt-0.5 text-[11px] font-mono tabular-nums max-w-full truncate ${theme.mutedColor}`}>
+          {identity.detailsLine}
+        </p>
       </div>
 
       {/* Animated Scanner Viewfinder Stage */}
