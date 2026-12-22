@@ -92,15 +92,21 @@ function loadCashfreeCheckoutScript(): Promise<boolean> {
       'script[src="https://sdk.cashfree.com/js/v3/cashfree.js"]'
     );
     if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.Cashfree)));
-      existing.addEventListener('error', () => resolve(false));
+      existing.addEventListener('load', () => resolve(Boolean(window.Cashfree)), { once: true });
+      existing.addEventListener('error', () => {
+        existing.remove();
+        resolve(false);
+      }, { once: true });
       return;
     }
     const script = document.createElement('script');
     script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js';
     script.async = true;
     script.onload = () => resolve(Boolean(window.Cashfree));
-    script.onerror = () => resolve(false);
+    script.onerror = () => {
+      script.remove();
+      resolve(false);
+    };
     document.body.appendChild(script);
   });
 }

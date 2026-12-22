@@ -373,7 +373,7 @@ export default function App() {
       .catch(() => {});
 
     const envPixelId =
-      typeof import.meta.env.VITE_META_PIXEL_ID === 'string'
+      typeof import.meta.env?.VITE_META_PIXEL_ID === 'string'
         ? import.meta.env.VITE_META_PIXEL_ID.trim()
         : '';
 

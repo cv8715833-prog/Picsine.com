@@ -54,15 +54,23 @@ export function initMetaPixel(rawPixelId?: string | null): boolean {
     if (!existing) {
       const script = document.createElement('script');
       script.async = true;
+      script.crossOrigin = 'anonymous';
       script.src = 'https://connect.facebook.net/en_US/fbevents.js';
+      script.onerror = () => {
+        script.remove();
+      };
       document.head.appendChild(script);
     }
   }
 
-  window.fbq!('init', cleaned);
-  window.fbq!('track', 'PageView');
-  window.__picsineMetaPixelId = cleaned;
-  return true;
+  try {
+    window.fbq!('init', cleaned);
+    window.fbq!('track', 'PageView');
+    window.__picsineMetaPixelId = cleaned;
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function trackMetaPixelEvent(
