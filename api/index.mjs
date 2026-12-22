@@ -1,4 +1,4 @@
-import { createApp } from './app.ts';
+import { createApp } from './_app.mjs';
 
 const app = createApp();
 

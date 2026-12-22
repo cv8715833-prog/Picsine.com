@@ -1,7 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import * as dotenv from 'dotenv';
-import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { requireAuth } from './_auth.mjs';
 import {
   MASTER_ADMIN_EMAIL,
   MERCHANT_DISPLAY_NAME,
@@ -26,7 +26,7 @@ import {
   deleteUserByAdmin,
   getMetaPixelId,
   setMetaPixelId,
-} from '../db/albums.ts';
+} from './_albums.mjs';
 
 dotenv.config();
 
@@ -34,17 +34,11 @@ const CASHFREE_API_VERSION = '2025-01-01';
 const ORDER_ID_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
 const UID_REGEX = /^[A-Za-z0-9_:-]{3,128}$/;
 
-interface RateLimitBucket {
-  count: number;
-  resetAt: number;
-}
+function createRateLimiter(options) {
+  const buckets = new Map();
 
-function createRateLimiter(options: { windowMs: number; maxRequests: number; keyPrefix: string }) {
-  const buckets = new Map<string, RateLimitBucket>();
-
-  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  return (req, res, next) => {
     const now = Date.now();
-    // Periodically prune expired buckets to keep memory bounded
     if (buckets.size > 2000) {
       for (const [key, entry] of buckets.entries()) {
         if (entry.resetAt <= now) {
@@ -53,8 +47,8 @@ function createRateLimiter(options: { windowMs: number; maxRequests: number; key
       }
     }
 
-    const clientIp = (req.ip || req.socket.remoteAddress || 'unknown').slice(0, 64);
-    const uid = (req as AuthRequest).user?.uid || '';
+    const clientIp = (req.ip || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+    const uid = req.user?.uid || '';
     const bucketKey = `${options.keyPrefix}:${clientIp}:${uid}`;
     const existing = buckets.get(bucketKey);
 
@@ -76,8 +70,8 @@ function createRateLimiter(options: { windowMs: number; maxRequests: number; key
   };
 }
 
-function getTrustedAppOrigin(req: express.Request): string {
-  const allowlist = new Set<string>([
+function getTrustedAppOrigin(req) {
+  const allowlist = new Set([
     'https://www.picsine.com',
     'https://picsine.com',
     'https://picsine.ai.studio',
@@ -105,11 +99,11 @@ function getTrustedAppOrigin(req: express.Request): string {
       if (
         allowlist.has(parsed.origin) ||
         (parsed.protocol === 'https:' &&
-          (host === 'picsine.ai.studio' ||
+          (host === 'picsine.com' ||
+            host.endsWith('.picsine.com') ||
+            host === 'picsine.ai.studio' ||
             host.endsWith('.run.app') ||
             host.endsWith('.ai.studio') ||
-            host === 'picsine.com' ||
-            host.endsWith('.picsine.com') ||
             host.endsWith('.vercel.app')))
       ) {
         return parsed.origin;
@@ -123,11 +117,11 @@ function getTrustedAppOrigin(req: express.Request): string {
   if (hostHeader) {
     const cleanHost = hostHeader.split(':')[0].toLowerCase();
     if (
+      cleanHost === 'picsine.com' ||
+      cleanHost.endsWith('.picsine.com') ||
       cleanHost === 'picsine.ai.studio' ||
       cleanHost.endsWith('.run.app') ||
       cleanHost.endsWith('.ai.studio') ||
-      cleanHost === 'picsine.com' ||
-      cleanHost.endsWith('.picsine.com') ||
       cleanHost.endsWith('.vercel.app')
     ) {
       return `https://${hostHeader}`;
@@ -137,10 +131,10 @@ function getTrustedAppOrigin(req: express.Request): string {
     }
   }
 
-  return envUrl && envUrl.startsWith('http') ? envUrl.replace(/\/$/, '') : 'https://picsine.ai.studio';
+  return envUrl && envUrl.startsWith('http') ? envUrl.replace(/\/$/, '') : 'https://www.picsine.com';
 }
 
-function sanitizeCustomerPhone(rawPhone: unknown): string {
+function sanitizeCustomerPhone(rawPhone) {
   if (typeof rawPhone !== 'string' && typeof rawPhone !== 'number') {
     return '9876543210';
   }
@@ -157,15 +151,7 @@ function sanitizeCustomerPhone(rawPhone: unknown): string {
   return '9876543210';
 }
 
-async function verifyCashfreeOrderWithApi(
-  orderId: string,
-  expectedAmountPaise: number
-): Promise<{
-  verified: boolean;
-  cfPaymentId?: string;
-  verificationProof?: string;
-  reason?: string;
-}> {
+async function verifyCashfreeOrderWithApi(orderId, expectedAmountPaise) {
   const cfConfig = getCashfreeServerConfig();
   if (!cfConfig.configured) {
     return { verified: false, reason: 'Cashfree gateway keys are not configured on the server.' };
@@ -207,7 +193,7 @@ async function verifyCashfreeOrderWithApi(
   const paymentsList = paymentsRes.ok ? await paymentsRes.json().catch(() => []) : [];
   const successPayment = Array.isArray(paymentsList)
     ? paymentsList.find(
-        (p: any) =>
+        (p) =>
           String(p?.payment_status).toUpperCase() === 'SUCCESS' &&
           String(p?.payment_currency).toUpperCase() === 'INR' &&
           Math.round(Number(p?.payment_amount || 0) * 100) >= expectedAmountPaise
@@ -235,7 +221,6 @@ async function verifyCashfreeOrderWithApi(
 export function createApp() {
   const app = express();
 
-  // Hardened reverse proxy & transport security headers
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use((_req, res, next) => {
@@ -247,11 +232,10 @@ export function createApp() {
     next();
   });
 
-  // Support base64 HD photo & studio audio payloads while capturing exact raw body for Cashfree webhook HMAC verification
   app.use(
     express.json({
       limit: '80mb',
-      verify: (req: any, _res, buf) => {
+      verify: (req, _res, buf) => {
         if (req.originalUrl && req.originalUrl.startsWith('/api/cashfree/webhook')) {
           req.rawBody = buf.toString('utf8');
         }
@@ -259,23 +243,11 @@ export function createApp() {
     })
   );
 
-  const paymentRateLimiter = createRateLimiter({
-    windowMs: 60 * 1000,
-    maxRequests: 15,
-    keyPrefix: 'pay',
-  });
-  const albumWriteRateLimiter = createRateLimiter({
-    windowMs: 60 * 1000,
-    maxRequests: 30,
-    keyPrefix: 'album-write',
-  });
-  const adminRateLimiter = createRateLimiter({
-    windowMs: 60 * 1000,
-    maxRequests: 25,
-    keyPrefix: 'admin',
-  });
+  const paymentRateLimiter = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 15, keyPrefix: 'pay' });
+  const albumWriteRateLimiter = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 30, keyPrefix: 'album-write' });
+  const adminRateLimiter = createRateLimiter({ windowMs: 60 * 1000, maxRequests: 25, keyPrefix: 'admin' });
 
-  const isSafeImageUrl = (url: unknown): url is string => {
+  const isSafeImageUrl = (url) => {
     if (typeof url !== 'string') return false;
     const trimmed = url.trim();
     if (!trimmed) return false;
@@ -287,7 +259,7 @@ export function createApp() {
     );
   };
 
-  const isSafeAudioUrl = (url: unknown): boolean => {
+  const isSafeAudioUrl = (url) => {
     if (url === null || url === undefined || url === '') return true;
     if (typeof url !== 'string') return false;
     const trimmed = url.trim();
@@ -299,15 +271,13 @@ export function createApp() {
     );
   };
 
-  const validateAlbumPages = (
-    pages: unknown
-  ): Array<{ imageUrl: string; caption: string; dateNote?: string }> | null => {
+  const validateAlbumPages = (pages) => {
     if (!Array.isArray(pages) || pages.length === 0 || pages.length > 80) {
       return null;
     }
-    const clean: Array<{ imageUrl: string; caption: string; dateNote?: string }> = [];
+    const clean = [];
     for (let i = 0; i < pages.length; i++) {
-      const p = pages[i] as Record<string, unknown>;
+      const p = pages[i];
       if (!p || !isSafeImageUrl(p.imageUrl)) {
         return null;
       }
@@ -324,7 +294,6 @@ export function createApp() {
     res.status(200).json({ status: 'ok' });
   });
 
-  // Public non-sensitive storefront config (Meta Ads Pixel numeric ID only)
   app.get('/api/config/public', async (_req, res) => {
     try {
       const metaPixelId = await getMetaPixelId();
@@ -334,15 +303,10 @@ export function createApp() {
     }
   });
 
-  // Strict server-side Pro Plan / Owner exemption guard (NEVER trust client state alone)
-  const requireProOrOwner = async (
-    req: AuthRequest,
-    res: express.Response,
-    next: express.NextFunction
-  ) => {
+  const requireProOrOwner = async (req, res, next) => {
     try {
-      const uid = req.user!.uid;
-      const email = req.user!.email || '';
+      const uid = req.user.uid;
+      const email = req.user.email || '';
       const subStatus = await getUserSubscriptionStatus(uid, email);
       if (!subStatus.hasAccess) {
         return res.status(403).json({
@@ -353,19 +317,18 @@ export function createApp() {
         });
       }
       next();
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error checking subscription access:', error);
       res.status(500).json({ error: 'Unable to verify subscription status.' });
     }
   };
 
-  // Sync user, subscription status, and fetch strictly their own 3D albums
-  app.get('/api/albums', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/albums', requireAuth, async (req, res) => {
     try {
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'member@picsine.app';
-      const name = req.user!.name || email.split('@')[0];
-      const picture = req.user!.picture || '';
+      const uid = req.user.uid;
+      const email = req.user.email || 'member@picsine.app';
+      const name = req.user.name || email.split('@')[0];
+      const picture = req.user.picture || '';
 
       await getOrCreateUser(uid, email, name, picture);
       const [userAlbums, subscription] = await Promise.all([
@@ -377,13 +340,12 @@ export function createApp() {
         isAdmin: isMasterAdminEmail(email),
         subscription,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in GET /api/albums:', error);
       res.status(500).json({ error: error.message || 'Failed to load albums from studio database.' });
     }
   });
 
-  // Public storefront pricing & Cashfree gateway readiness (non-sensitive config only)
   app.get('/api/subscription/public-plan', (_req, res) => {
     const cfConfig = getCashfreeServerConfig();
     res.json({
@@ -396,13 +358,12 @@ export function createApp() {
     });
   });
 
-  // Fetch authenticated user's active plan & Cashfree gateway readiness
-  app.get('/api/subscription/status', requireAuth, async (req: AuthRequest, res) => {
+  app.get('/api/subscription/status', requireAuth, async (req, res) => {
     try {
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'member@picsine.app';
-      const name = req.user!.name || email.split('@')[0];
-      const picture = req.user!.picture || '';
+      const uid = req.user.uid;
+      const email = req.user.email || 'member@picsine.app';
+      const name = req.user.name || email.split('@')[0];
+      const picture = req.user.picture || '';
 
       await getOrCreateUser(uid, email, name, picture);
       const subscription = await getUserSubscriptionStatus(uid, email);
@@ -417,20 +378,19 @@ export function createApp() {
         ultraPriceInr: getUltraPremiumPlanPriceInr(),
         plans: getSubscriptionPlans(),
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in GET /api/subscription/status:', error);
       res.status(500).json({ error: 'Failed to check subscription status.' });
     }
   });
 
-  // Create a genuine Cashfree PG Order for either Pro Plan (₹139 / 30 Days) or Ultra Premium Plan (₹589 / 6 Months)
-  app.post('/api/cashfree/create-order', requireAuth, paymentRateLimiter, async (req: AuthRequest, res) => {
+  app.post('/api/cashfree/create-order', requireAuth, paymentRateLimiter, async (req, res) => {
     try {
       const cfConfig = getCashfreeServerConfig();
       if (!cfConfig.configured) {
         return res.status(503).json({
           error:
-            'Cashfree gateway keys are not configured yet. Please add CASHFREE_APP_ID and CASHFREE_SECRET_KEY in Settings -> Secrets.',
+            'Cashfree gateway keys are not configured yet. Please add CASHFREE_APP_ID and CASHFREE_SECRET_KEY in environment variables.',
           code: 'CASHFREE_NOT_CONFIGURED',
         });
       }
@@ -443,14 +403,13 @@ export function createApp() {
         });
       }
 
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'member@picsine.app';
-      const rawName = (req.user!.name || email.split('@')[0] || 'Picsine Creator').replace(/[^\w\s.-]/g, '').trim();
+      const uid = req.user.uid;
+      const email = req.user.email || 'member@picsine.app';
+      const rawName = (req.user.name || email.split('@')[0] || 'Picsine Creator').replace(/[^\w\s.-]/g, '').trim();
       const name = (rawName || 'Picsine Creator').slice(0, 60);
-      const picture = req.user!.picture || '';
+      const picture = req.user.picture || '';
       await getOrCreateUser(uid, email, name, picture);
 
-      // Strictly derive amount and validity from the server-side plan catalog
       const priceInr = selectedPlan.priceInr;
       const amountPaise = priceInr * 100;
       const orderId = `pcs_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
@@ -520,14 +479,13 @@ export function createApp() {
         priceInr,
         merchantName: MERCHANT_DISPLAY_NAME,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in POST /api/cashfree/create-order:', error);
       res.status(500).json({ error: 'Failed to create Cashfree payment order.' });
     }
   });
 
-  // Server-to-Server Cashfree Payment Verification (Ownership + Live API Paid Check + Amount Check)
-  app.post('/api/cashfree/verify-payment', requireAuth, paymentRateLimiter, async (req: AuthRequest, res) => {
+  app.post('/api/cashfree/verify-payment', requireAuth, paymentRateLimiter, async (req, res) => {
     try {
       const cfConfig = getCashfreeServerConfig();
       if (!cfConfig.configured) {
@@ -542,8 +500,8 @@ export function createApp() {
       }
       const orderId = rawOrderId.trim();
 
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'member@picsine.app';
+      const uid = req.user.uid;
+      const email = req.user.email || 'member@picsine.app';
       const existingOrder = await getSubscriptionOrderByOrderId(orderId);
       if (!existingOrder || existingOrder.userUid !== uid) {
         return res.status(403).json({
@@ -571,14 +529,13 @@ export function createApp() {
 
       const subscription = await getUserSubscriptionStatus(uid, email);
       res.json({ verified: true, subscription });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in POST /api/cashfree/verify-payment:', error);
       res.status(500).json({ error: 'Payment verification failed.' });
     }
   });
 
-  // Cryptographically Signed Cashfree Webhook Endpoint (Constant-Time HMAC-SHA256 + Anti-Replay Timestamp)
-  app.post('/api/cashfree/webhook', paymentRateLimiter, async (req: express.Request & { rawBody?: string }, res) => {
+  app.post('/api/cashfree/webhook', paymentRateLimiter, async (req, res) => {
     try {
       const cfConfig = getCashfreeServerConfig();
       if (!cfConfig.configured) {
@@ -599,7 +556,6 @@ export function createApp() {
         return res.status(400).json({ error: 'Missing webhook signature headers or body.' });
       }
 
-      // Reject timestamps older/skewed beyond 10 minutes
       const tsNum = Number(timestamp.trim());
       if (!Number.isFinite(tsNum)) {
         return res.status(400).json({ error: 'Invalid webhook timestamp.' });
@@ -645,7 +601,6 @@ export function createApp() {
     }
   });
 
-  // Publicly view a shared or demo album by QR / WhatsApp slug (Always free to watch!)
   app.get('/api/albums/shared/:slug', async (req, res) => {
     try {
       const album = await getAlbumBySlugPublic(req.params.slug);
@@ -653,19 +608,18 @@ export function createApp() {
         return res.status(404).json({ error: 'Shared album not found.' });
       }
       res.json({ album });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in GET /api/albums/shared/:slug:', error);
       res.status(500).json({ error: error.message || 'Failed to load shared album.' });
     }
   });
 
-  // Create a new 3D photo album — STRICTLY protected by Firebase Auth + Active 30-Day Pro Plan (or Master Owner)
-  app.post('/api/albums', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.post('/api/albums', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req, res) => {
     try {
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'member@picsine.app';
-      const name = req.user!.name || email.split('@')[0];
-      const picture = req.user!.picture || '';
+      const uid = req.user.uid;
+      const email = req.user.email || 'member@picsine.app';
+      const name = req.user.name || email.split('@')[0];
+      const picture = req.user.picture || '';
 
       await getOrCreateUser(uid, email, name, picture);
 
@@ -704,18 +658,17 @@ export function createApp() {
       });
 
       res.status(201).json({ album: created });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in POST /api/albums:', error);
       res.status(500).json({ error: error.message || 'Failed to create cloud album.' });
     }
   });
 
-  // Update / Edit an existing 3D photo album — STRICTLY protected by Auth + Pro/Owner + Album Ownership
-  app.put('/api/albums/:id', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.put('/api/albums/:id', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req, res) => {
     try {
       const albumId = Number(req.params.id);
-      const uid = req.user!.uid;
-      const email = req.user!.email || '';
+      const uid = req.user.uid;
+      const email = req.user.email || '';
 
       const {
         title,
@@ -754,17 +707,16 @@ export function createApp() {
       });
 
       res.json({ album: updated });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in PUT /api/albums/:id:', error);
       const status = error?.message?.startsWith('Unauthorized') ? 403 : 500;
       res.status(status).json({ error: error.message || 'Failed to update album.' });
     }
   });
 
-  // Append photos to an existing album — STRICTLY protected by Auth + Pro/Owner + Ownership
-  app.post('/api/albums/:id/pages', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req: AuthRequest, res) => {
+  app.post('/api/albums/:id/pages', requireAuth, albumWriteRateLimiter, requireProOrOwner, async (req, res) => {
     try {
-      const uid = req.user!.uid;
+      const uid = req.user.uid;
       const albumId = Number(req.params.id);
       const { pages } = req.body;
 
@@ -775,29 +727,28 @@ export function createApp() {
 
       const updated = await addPagesToExistingAlbum(uid, albumId, cleanPages);
       res.json({ album: updated });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in POST /api/albums/:id/pages:', error);
       const status = error?.message?.startsWith('Unauthorized') ? 403 : 500;
       res.status(status).json({ error: error.message || 'Failed to add photos to album.' });
     }
   });
 
-  // Delete an existing album — STRICTLY protected by Auth + Album Ownership (or Master Admin)
-  app.delete('/api/albums/:id', requireAuth, albumWriteRateLimiter, async (req: AuthRequest, res) => {
+  app.delete('/api/albums/:id', requireAuth, albumWriteRateLimiter, async (req, res) => {
     try {
       const albumId = Number(req.params.id);
       if (!Number.isInteger(albumId) || albumId <= 0) {
         return res.status(400).json({ error: 'Valid album ID is required.' });
       }
-      const uid = req.user!.uid;
-      const email = req.user!.email || '';
+      const uid = req.user.uid;
+      const email = req.user.email || '';
       const result = await deleteExistingAlbum({
         albumId,
         userUid: uid,
         userEmail: email,
       });
       res.json(result);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in DELETE /api/albums/:id:', error);
       const status = error?.message?.startsWith('Unauthorized')
         ? 403
@@ -808,33 +759,28 @@ export function createApp() {
     }
   });
 
-  // ============================================================================
-  // HIDDEN MASTER ADMIN ROUTES (Strictly verified via Firebase Token for Owner only)
-  // ============================================================================
-  const verifyMasterAdmin = (req: AuthRequest, res: express.Response): boolean => {
+  const verifyMasterAdmin = (req, res) => {
     const tokenEmail = req.user?.email?.toLowerCase();
     const isVerified = req.user?.email_verified !== false;
     if (isVerified && tokenEmail === MASTER_ADMIN_EMAIL.toLowerCase()) {
       return true;
     }
-    res.status(403).json({
-      error: 'Access denied.',
-    });
+    res.status(403).json({ error: 'Access denied.' });
     return false;
   };
 
-  app.get('/api/admin/overview', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
+  app.get('/api/admin/overview', requireAuth, adminRateLimiter, async (req, res) => {
     try {
       if (!verifyMasterAdmin(req, res)) return;
       const overview = await getAdminSystemOverview();
       res.json(overview);
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in GET /api/admin/overview:', error);
       res.status(500).json({ error: error.message || 'Failed to fetch admin overview.' });
     }
   });
 
-  app.delete('/api/admin/users/:uid', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
+  app.delete('/api/admin/users/:uid', requireAuth, adminRateLimiter, async (req, res) => {
     try {
       if (!verifyMasterAdmin(req, res)) return;
       const targetUid = String(req.params.uid || '').trim();
@@ -848,19 +794,19 @@ export function createApp() {
         deleted: result.deletedUid,
         overview: updatedOverview,
       });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in DELETE /api/admin/users/:uid:', error);
       res.status(500).json({ error: error.message || 'Failed to delete user.' });
     }
   });
 
-  app.put('/api/admin/settings/meta-pixel', requireAuth, adminRateLimiter, async (req: AuthRequest, res) => {
+  app.put('/api/admin/settings/meta-pixel', requireAuth, adminRateLimiter, async (req, res) => {
     try {
       if (!verifyMasterAdmin(req, res)) return;
       const rawPixelId = typeof req.body?.metaPixelId === 'string' ? req.body.metaPixelId : '';
       const savedPixelId = await setMetaPixelId(rawPixelId);
       res.json({ metaPixelId: savedPixelId });
-    } catch (error: any) {
+    } catch (error) {
       console.error('Error in PUT /api/admin/settings/meta-pixel:', error);
       res.status(400).json({ error: error.message || 'Failed to save Meta Pixel ID.' });
     }

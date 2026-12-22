@@ -1,7 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { createApp } from './src/server/app.ts';
+import { createApp } from './api/_app.mjs';
 
 export { createApp };
 
