@@ -378,6 +378,10 @@ export async function addPagesToExistingAlbum(userUid, albumId, newPages) {
       .where(eq(albumPages.albumId, albumId))
       .orderBy(asc(albumPages.pageIndex));
 
+    if (existingPages.length + newPages.length > 30) {
+      throw new Error('PHOTO_LIMIT_REACHED: Each album can contain a maximum of 30 photos.');
+    }
+
     const startIndex = existingPages.length + 1;
     const toInsert = newPages.map((p, idx) => ({
       albumId,
