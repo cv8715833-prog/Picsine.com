@@ -358,7 +358,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
     try {
       for (let i = 0; i < selectedFiles.length; i++) {
-        const file = fileList[i];
+        const file = selectedFiles[i];
         setCompressionStatusText(
           `Optimizing Photo ${i + 1} of ${selectedFiles.length} (${file.name}) in HD clarity...`
         );
