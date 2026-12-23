@@ -340,15 +340,27 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
+    const remainingSlots = Math.max(0, 30 - photos.length);
+    if (remainingSlots === 0) {
+      setErrorMsg('Each Picsine album can contain a maximum of 30 photos.');
+      e.target.value = '';
+      return;
+    }
+    const selectedFiles = Array.from(fileList).slice(0, remainingSlots);
+    if (fileList.length > remainingSlots) {
+      setErrorMsg(`Only ${remainingSlots} more photo(s) can be added. The album limit is 30 photos.`);
+    } else {
+      setErrorMsg(null);
+    }
+
     setIsCompressingMedia(true);
-    setErrorMsg(null);
     const newDrafts: UploadedMediaDraftItem[] = [];
 
     try {
-      for (let i = 0; i < fileList.length; i++) {
+      for (let i = 0; i < selectedFiles.length; i++) {
         const file = fileList[i];
         setCompressionStatusText(
-          `Optimizing Photo ${i + 1} of ${fileList.length} (${file.name}) in HD clarity...`
+          `Optimizing Photo ${i + 1} of ${selectedFiles.length} (${file.name}) in HD clarity...`
         );
 
         const compressedResult = await compressPhotoSource(file, compressionPreset);
@@ -366,7 +378,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
         });
       }
 
-      setPhotos((prev) => [...prev, ...newDrafts]);
+      setPhotos((prev) => [...prev, ...newDrafts].slice(0, 30));
       if (!title && newDrafts.length > 0) {
         setTitle('Our Golden Memories');
         setSubtitle('Picsine 3D Heirloom Chronicle');
@@ -449,6 +461,10 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
   const handleAddExtractedVideoFrameToPhotos = () => {
     if (!extractedVideoFrameUrl) return;
+    if (photos.length >= 30) {
+      setErrorMsg('Each Picsine album can contain a maximum of 30 photos, including video scene pages.');
+      return;
+    }
     const bytes = estimateDataUrlBytes(extractedVideoFrameUrl);
     const newPlate: UploadedMediaDraftItem = {
       id: `video-frame-${Date.now()}`,
@@ -463,7 +479,7 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
       savedPercent: 0,
       formatLabel: 'HD Video Frame',
     };
-    setPhotos((prev) => [...prev, newPlate]);
+    setPhotos((prev) => (prev.length < 30 ? [...prev, newPlate] : prev));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -472,6 +488,10 @@ export const CreateAlbumModal: React.FC<CreateAlbumModalProps> = ({
 
     if (photos.length === 0) {
       setErrorMsg('Please upload at least 1 photo in the Top Photo Section to create your 3D album.');
+      return;
+    }
+    if (photos.length > 30) {
+      setErrorMsg('Each Picsine album can contain a maximum of 30 photos.');
       return;
     }
 
