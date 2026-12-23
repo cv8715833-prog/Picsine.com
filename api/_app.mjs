@@ -272,7 +272,7 @@ export function createApp() {
   };
 
   const validateAlbumPages = (pages) => {
-    if (!Array.isArray(pages) || pages.length === 0 || pages.length > 80) {
+    if (!Array.isArray(pages) || pages.length === 0 || pages.length > 30) {
       return null;
     }
     const clean = [];
@@ -637,7 +637,7 @@ export function createApp() {
       const cleanPages = validateAlbumPages(pages);
       if (!title || typeof title !== 'string' || !cleanPages) {
         return res.status(400).json({
-          error: 'Valid album title and safe photo plates (1-80) are required.',
+          error: 'Valid album title and 1-30 safe photo plates are required.',
         });
       }
       if (!isSafeAudioUrl(musicCustomDataUrl)) {
